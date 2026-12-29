@@ -157,8 +157,10 @@ export async function runAndPersistSynthesis(params: {
     createdAt: record.createdAt,
   });
 
+  const resolvedCatalog = voices.find((v) => v.id === res.voiceId)?.catalog;
   return {
     record,
+    catalog: resolvedCatalog,
     audioUrl: buildAudioPublicUrl(params.baseUrl, record),
     fallbackReason: res.fallbackReason,
   };
@@ -177,10 +179,30 @@ export function createOvozLabMcpServer(
   userId: string,
   actor: string
 ): McpServer {
-  const server = new McpServer({
-    name: "ovozlab-uzbek-tts",
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: "ovozlab-uzbek-tts",
+      version: "1.0.0",
+    },
+    {
+      instructions: [
+        "OvozLab — 2 ta ALOHIDA o'zbekcha TTS katalogga ega:",
+        "1) Gapiring v2 (catalog='gapiring_uz', provider='gapiring', 24/7 CPU — doim tayyor):",
+        "   Erkak: Akmal (gp-m1-news), Temur (gp-m1-book), Javohir (gp-m1-article), Bekzod (gp-m1-formal), Otabek (gp-m1-calm).",
+        "   Ayol: Laylo (gp-f1-news), Kamola (gp-f1-book), Shahnoza (gp-f1-warm), Ziyoda (gp-f1-tale), Dilnoza (gp-f1-formal).",
+        "2) Navoiy TTS (catalog='navoiy_uz', provider='hf_space', GPU):",
+        "   Ayol: Nilufar (hf-nilufar), Sevara (hf-sevara).",
+        "   Erkak: Davron (hf-davron), Umid (hf-umid).",
+        "",
+        "QAT'IY YO'NALTIRISH QOIDALARI:",
+        "- Foydalanuvchi 'Gapiring' (yoki Akmal/Temur/Javohir/Bekzod/Otabek/Laylo/Kamola/Shahnoza/Ziyoda/Dilnoza) desa → faqat gp-* voiceId ishlating.",
+        "- Foydalanuvchi 'Navoiy' (yoki Nilufar/Sevara/Davron/Umid) desa → faqat hf-* voiceId ishlating.",
+        "- Har doim provider='auto' yuboring: server voiceId ga qarab qat'iy o'z dvigatelini tanlaydi va bir katalogni boshqasiga almashtirib yubormaydi.",
+        "- ARALASH (MIX) DIALOG: agar bitta dialogda turli katalog ovozlari so'ralsa (masalan, erkak Umid = hf-umid [Navoiy] + ayol Laylo/Gapiring = gp-f1-news [Gapiring]), synthesize_dialogue tool'ini provider='auto' bilan chaqirib, har bir qatorga o'z voiceId sini yozing. Server har bir qatorni o'z dvigatelida sintez qilib bitta audio faylga birlashtiradi.",
+        "- Javobda audio havola bilan birga qaysi ovoz qaysi dvigatelda (Gapiring / Navoiy) yaratilganini lineDetails/providersUsed asosida qisqa ko'rsating.",
+      ].join("\n"),
+    }
+  );
 
   server.tool(
     "list_voices",
@@ -252,11 +274,19 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "O'zbekcha matnni tiniq audio faylga aylantiradi. 2 ta alohida katalog: 1) 24/7 jiddiy/diktor uchun Gapiring v2 (provider='gapiring': gp-m1-news, gp-m1-book, gp-m1-article, gp-f1-news, gp-f1-book...); 2) GPU/hissiyot/klon uchun Navoiy TTS (provider='hf_space': hf-nilufar, hf-sevara, hf-davron, hf-umid).",
+    "O'zbekcha matnni audio faylga aylantiradi. 2 ta alohida katalog: 1) Gapiring v2 (24/7 CPU): gp-m1-news (Akmal), gp-m1-book (Temur), gp-m1-article (Javohir), gp-m1-formal (Bekzod), gp-m1-calm (Otabek), gp-f1-news (Laylo), gp-f1-book (Kamola), gp-f1-warm (Shahnoza), gp-f1-tale (Ziyoda), gp-f1-formal (Dilnoza); 2) Navoiy TTS (GPU): hf-nilufar (Nilufar), hf-sevara (Sevara), hf-davron (Davron), hf-umid (Umid). voiceId ga ID, ovoz ismi ('Umid', 'Nilufar', 'Laylo') yoki katalog nomi ('gapiring', 'gapiring-female', 'navoiy', 'navoiy-male') yozish mumkin; doim provider='auto' qoldiring.",
     {
       text: z.string().min(1).max(50000),
-      voiceId: z.string().optional().default("gp-m1-news"),
-      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
+      voiceId: z
+        .string()
+        .optional()
+        .default("gp-m1-news")
+        .describe("Aniq ID (gp-*, hf-*), ovoz ismi ('Umid', 'Nilufar', 'Akmal', 'Laylo') yoki alias ('gapiring', 'gapiring-female', 'navoiy', 'navoiy-male')."),
+      provider: z
+        .enum(["auto", "gapiring", "hf_space", "elevenlabs"])
+        .optional()
+        .default("auto")
+        .describe("Tavsiya: 'auto' — voiceId qaysi katalogga tegishli bo'lsa o'sha dvigatel qat'iy ishlatiladi."),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -284,7 +314,9 @@ export function createOvozLabMcpServer(
               {
                 id: out.record.id,
                 audioUrl: out.audioUrl,
+                voiceId: out.record.voiceId,
                 voiceName: out.record.voiceName,
+                catalog: out.catalog,
                 durationSec: Math.round(out.record.durationMs / 100) / 10,
                 format: out.record.format,
                 providerUsed: out.record.providerUsed,
@@ -304,13 +336,16 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_dialogue",
-    "Bir nechta diktor (masalan, qiz bola hf-nilufar + o'g'il bola hf-davron) ishtirokidagi dialog yoki podkastni bitta tiniq audio faylga birlashtiradi. Doim Navoiy TTS GPU (provider='hf_space') ishlating.",
+    "Bir nechta ovoz ishtirokidagi dialog yoki podkastni bitta audio faylga birlashtiradi. Aralash (mix) dialog to'liq qo'llab-quvvatlanadi: masalan, bir qator Navoiy TTS GPU ('hf-umid' / 'Umid' / 'hf-nilufar' / 'Nilufar'), boshqa qator Gapiring v2 CPU ('gp-f1-news' / 'Laylo' / 'gapiring-female' / 'gp-m1-news' / 'Akmal'). Har bir qator o'z katalogidagi dvigatelda yaratiladi — doim provider='auto' ishlating!",
     {
       lines: z
         .array(
           z.object({
             speaker: z.string().optional(),
-            voiceId: z.string(),
+            voiceId: z
+              .string()
+              .describe("Har qator uchun alohida ovoz: 'hf-umid'/'Umid', 'hf-nilufar'/'Nilufar', 'gp-f1-news'/'Laylo'/'gapiring-female', 'gp-m1-news'/'Akmal'/'gapiring' va h.k."),
+            provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
             emotion: z
               .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -320,7 +355,11 @@ export function createOvozLabMcpServer(
         )
         .min(1)
         .max(40),
-      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
+      provider: z
+        .enum(["auto", "gapiring", "hf_space", "elevenlabs"])
+        .optional()
+        .default("auto")
+        .describe("Tavsiya: 'auto' — har bir qator o'z voiceId dvigatelida sintez qilinadi (mix dialog uchun majburiy)."),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
@@ -348,6 +387,8 @@ export function createOvozLabMcpServer(
       const id = randomUUID();
       const storageKey = `audio/${id}.${res.format}`;
       const stored = await storage.put(storageKey, res.audioBuffer, res.mimeType);
+      const providersUsed = res.providersUsed ?? [res.providerUsed];
+      const isMixed = providersUsed.length > 1;
       const record: GenerationRecord = {
         id,
         userId,
@@ -375,7 +416,7 @@ export function createOvozLabMcpServer(
         userId,
         source: "mcp",
         action: "synthesize_dialogue",
-        detail: `${lines.length} qator • ${Math.round(res.durationMs / 100) / 10}s`,
+        detail: `${lines.length} qator (${providersUsed.join(" + ")}) • ${Math.round(res.durationMs / 100) / 10}s`,
         actor,
         createdAt: record.createdAt,
       });
@@ -390,7 +431,10 @@ export function createOvozLabMcpServer(
                 audioUrl: buildAudioPublicUrl(baseUrl, record),
                 durationSec: Math.round(record.durationMs / 100) / 10,
                 format: record.format,
-                providerUsed: record.providerUsed,
+                providerUsed: isMixed ? "mixed" : record.providerUsed,
+                providersUsed,
+                modelUsed: record.modelUsed,
+                lineDetails: res.lineDetails,
               },
               null,
               2
@@ -538,7 +582,7 @@ export function createOvozLabMcpServer(
           role: "user",
           content: {
             type: "text",
-            text: `"${topic}" mavzusida 6–8 qatorli qiziqarli o'zbekcha podkast dialogi yozib ber va uni OvozLab synthesize_dialogue tool orqali provider='hf_space' bilan qiz bola (hf-nilufar yoki hf-sevara) va erkak (hf-davron yoki hf-umid) ovozlarida audio qilib yarat.`,
+            text: `"${topic}" mavzusida 6–8 qatorli qiziqarli o'zbekcha podkast dialogi yozib ber va uni OvozLab synthesize_dialogue tool orqali provider='auto' bilan audio qilib yarat (Navoiy GPU ovozlari: hf-nilufar, hf-sevara, hf-davron, hf-umid; Gapiring v2 24/7 ovozlari: gp-f1-news, gp-f1-warm, gp-m1-news, gp-m1-book — ikkala katalogni aralashtirib ham ishlatish mumkin).`,
           },
         },
       ],

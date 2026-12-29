@@ -247,6 +247,60 @@ export const LEGACY_VOICE_MAP: Record<string, string> = {
   "bobur": "hf-umid",
 };
 
+// Katalog / dvigatel nomlari orqali chaqirilganda aniq ovozga yo'naltiradi
+export const CATALOG_ALIAS_MAP: Record<string, string> = {
+  "gapiring": "gp-m1-news",
+  "gapiring-uz": "gp-m1-news",
+  "gapiring-v2": "gp-m1-news",
+  "gapiring-cpu": "gp-m1-news",
+  "gapiring-male": "gp-m1-news",
+  "gapiring-erkak": "gp-m1-news",
+  "gapiring-bola": "gp-m1-news",
+  "gapiring-yigit": "gp-m1-news",
+  "gapiring-diktor": "gp-m1-news",
+  "gapiring-female": "gp-f1-news",
+  "gapiring-ayol": "gp-f1-news",
+  "gapiring-qiz": "gp-f1-news",
+  "navoiy": "hf-nilufar",
+  "navoiy-uz": "hf-nilufar",
+  "navoiy-tts": "hf-nilufar",
+  "navoiy-gpu": "hf-nilufar",
+  "navoiy-female": "hf-nilufar",
+  "navoiy-ayol": "hf-nilufar",
+  "navoiy-qiz": "hf-nilufar",
+  "navoiy-male": "hf-davron",
+  "navoiy-erkak": "hf-davron",
+  "navoiy-bola": "hf-davron",
+  "navoiy-yigit": "hf-davron",
+};
+
+function baseVoiceName(name: string): string {
+  return name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function toSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[()]/g, " ")
+    .replace(/[\s_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function matchInPool(pool: VoiceInfo[], query: string): VoiceInfo | undefined {
+  const lower = query.trim().toLowerCase();
+  if (!lower) return undefined;
+  const slug = toSlug(lower);
+  const baseQuery = baseVoiceName(lower);
+
+  return (
+    pool.find((v) => v.id.toLowerCase() === lower) ??
+    pool.find((v) => v.providerVoiceId.toLowerCase() === lower) ??
+    pool.find((v) => v.name.toLowerCase() === lower) ??
+    pool.find((v) => baseVoiceName(v.name) === baseQuery) ??
+    pool.find((v) => toSlug(baseVoiceName(v.name)) === slug)
+  );
+}
+
 export function findFallbackHfVoice(gender: VoiceGender): VoiceInfo {
   const id = gender === "female" ? "hf-nilufar" : "hf-davron";
   return NAVOIY_VOICES.find((v) => v.id === id) ?? NAVOIY_VOICES[0];
@@ -254,11 +308,35 @@ export function findFallbackHfVoice(gender: VoiceGender): VoiceInfo {
 
 export function resolveVoiceById(voices: VoiceInfo[], requestedId?: string): VoiceInfo {
   const normalized = (requestedId || "").trim();
-  const mappedId = LEGACY_VOICE_MAP[normalized.toLowerCase()] || normalized;
+  const lower = normalized.toLowerCase();
+  const slug = toSlug(lower);
+
+  const mappedId = LEGACY_VOICE_MAP[lower] || CATALOG_ALIAS_MAP[slug];
+  if (mappedId) {
+    const mapped = voices.find((v) => v.id === mappedId);
+    if (mapped) return mapped;
+  }
+
+  const direct = matchInPool(voices, lower);
+  if (direct) return direct;
+
+  // "navoiy umid", "gapiring laylo", "gapiring-shahnoza" kabi prefiksli nomlar
+  if (slug.startsWith("gapiring-")) {
+    const rest = slug.slice("gapiring-".length);
+    const gpPool = voices.filter((v) => v.provider === "gapiring");
+    const matched = matchInPool(gpPool, rest);
+    if (matched) return matched;
+  }
+  if (slug.startsWith("navoiy-")) {
+    const rest = slug.slice("navoiy-".length).replace(/^(tts|gpu|uz)-/, "");
+    const hfPool = voices.filter((v) => v.provider === "hf_space");
+    const matched = matchInPool(hfPool, rest);
+    if (matched) return matched;
+  }
+
   return (
-    voices.find((v) => v.id === mappedId || v.providerVoiceId === mappedId) ??
-    voices.find((v) => v.id === "hf-nilufar") ??
+    voices.find((v) => v.id === "gp-m1-news") ??
     voices[0] ??
-    NAVOIY_VOICES[0]
+    GAPIRING_VOICES[0]
   );
 }

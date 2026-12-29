@@ -75,8 +75,8 @@ export function buildOpenApiSpec(baseUrl: string) {
                   required: ["text"],
                   properties: {
                     text: { type: "string", description: "O'zbekcha (lotin yoki kirill) matn. [xursand], [pichirlab], [pauza: 0.8s] teglar qo'llab-quvvatlanadi." },
-                    voiceId: { type: "string", default: "gp-m1-news", description: "Gapiring v2 (o'zbekcha 24/7): gp-m1-news, gp-m1-book, gp-m1-article, gp-f1-news. Navoiy GPU: hf-nilufar, hf-sevara, hf-davron, hf-umid." },
-                    provider: { type: "string", enum: ["auto", "gapiring", "hf_space", "elevenlabs"], default: "auto", description: "Ovoz katalogiga qarab avtomatik tanlanadi: gapiring (24/7 CPU), hf_space (Navoiy GPU)." },
+                    voiceId: { type: "string", default: "gp-m1-news", description: "ID, ovoz ismi yoki katalog aliasi. Gapiring v2 (24/7 CPU): gp-m1-news (Akmal), gp-m1-book (Temur), gp-m1-article (Javohir), gp-f1-news (Laylo), 'gapiring', 'gapiring-female'. Navoiy GPU: hf-nilufar (Nilufar), hf-sevara (Sevara), hf-davron (Davron), hf-umid (Umid), 'navoiy', 'navoiy-male'." },
+                    provider: { type: "string", enum: ["auto", "gapiring", "hf_space", "elevenlabs"], default: "auto", description: "Tavsiya: 'auto' — ovoz katalogiga qarab qat'iy o'z dvigateli tanlanadi: gapiring (24/7 CPU), hf_space (Navoiy GPU)." },
                     model: { type: "string", description: "ElevenLabs uchun: eleven_v4, eleven_v4_turbo, eleven_v3, eleven_flash_v2_5" },
                     emotion: { type: "string", enum: ["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised"] },
                     speed: { type: "number", minimum: 0.7, maximum: 1.3, default: 1.0 },
@@ -92,7 +92,8 @@ export function buildOpenApiSpec(baseUrl: string) {
       "/api/v1/dialogue": {
         post: {
           operationId: "synthesizeDialogue",
-          summary: "Ko'p ovozli dialog yoki podkastni bitta audio faylga aylantirish",
+          summary: "Ko'p ovozli (shu jumladan aralash Gapiring + Navoiy) dialog yoki podkastni bitta audio faylga aylantirish",
+          description: "Har bir qator qat'iy o'z voiceId katalogidagi dvigatelda sintez qilinadi. Masalan, 1-qator 'hf-umid' (Navoiy GPU), 2-qator 'gp-f1-news' yoki 'gapiring-female' (Gapiring v2 CPU).",
           requestBody: {
             required: true,
             content: {
@@ -108,20 +109,22 @@ export function buildOpenApiSpec(baseUrl: string) {
                         required: ["voiceId", "text"],
                         properties: {
                           speaker: { type: "string" },
-                          voiceId: { type: "string" },
+                          voiceId: { type: "string", description: "ID, ovoz ismi ('Umid', 'Nilufar', 'Laylo', 'Akmal') yoki katalog aliasi ('gapiring-female', 'navoiy-male')." },
+                          provider: { type: "string", enum: ["auto", "gapiring", "hf_space", "elevenlabs"], description: "Odatda 'auto' (voiceId bo'yicha avtomatik tanlanadi)." },
                           text: { type: "string" },
                           emotion: { type: "string" },
                           pauseAfterMs: { type: "integer", minimum: 100, maximum: 3000 },
                         },
                       },
                     },
+                    provider: { type: "string", enum: ["auto", "gapiring", "hf_space", "elevenlabs"], default: "auto" },
                     format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
                   },
                 },
               },
             },
           },
-          responses: { "200": { description: "Dialog audio havolasi" } },
+          responses: { "200": { description: "Dialog audio havolasi, providersUsed va lineDetails" } },
         },
       },
       "/api/v1/history": {

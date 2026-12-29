@@ -7,6 +7,8 @@ import { synthesizeWithHfSpace } from "./providers/hf-space.js";
 import {
   FORMAT_META,
   type AudioFormat,
+  type DialogueLineDetail,
+  type DialogueLineInput,
   type ProviderConfig,
   type ProviderId,
   type ProviderStatus,
@@ -285,6 +287,19 @@ export async function synthesizeSpeech(
   };
 }
 
+export function resolveDialogueLinePlan(
+  line: Pick<DialogueLineInput, "speaker" | "voiceId" | "provider">,
+  config: ProviderConfig,
+  availableVoices: VoiceInfo[] = BUILTIN_VOICES
+): { voice: VoiceInfo; provider: ResolvedProviderId } {
+  const voice = resolveVoiceById(availableVoices, line.voiceId);
+  // Har bir dialog qatori qat'iy o'z ovoz katalogidagi dvigatelda yaratiladi
+  // (global provider aralash dialogdagi boshqa katalog ovozini o'g'irlab ketmaydi!)
+  const requestedLineProvider = line.provider && line.provider !== "auto" ? line.provider : "auto";
+  const provider = resolveProvider(requestedLineProvider, voice, config);
+  return { voice, provider };
+}
+
 export async function synthesizeDialogue(
   req: SynthesizeDialogueRequest,
   config: ProviderConfig,
@@ -298,6 +313,8 @@ export async function synthesizeDialogue(
   const format: AudioFormat = req.format ?? "mp3";
   const segments: AudioSegmentBuffer[] = [];
   const normalizedLines: string[] = [];
+  const providersUsed: ResolvedProviderId[] = [];
+  const lineDetails: DialogueLineDetail[] = [];
   let totalChars = 0;
   let totalChunks = 0;
   let lastProvider: ResolvedProviderId = "gapiring";
@@ -305,11 +322,12 @@ export async function synthesizeDialogue(
 
   for (let i = 0; i < validLines.length; i++) {
     const line = validLines[i];
+    const linePlan = resolveDialogueLinePlan(line, config, availableVoices);
     const part = await synthesizeSpeech(
       {
         text: line.text,
-        voiceId: line.voiceId,
-        provider: req.provider,
+        voiceId: linePlan.voice.id,
+        provider: linePlan.provider,
         model: req.model,
         emotion: line.emotion,
         speed: req.speed,
@@ -326,6 +344,17 @@ export async function synthesizeDialogue(
     totalChunks += part.chunkCount;
     lastProvider = part.providerUsed;
     lastModel = part.modelUsed;
+    if (!providersUsed.includes(part.providerUsed)) {
+      providersUsed.push(part.providerUsed);
+    }
+    lineDetails.push({
+      speaker: line.speaker,
+      voiceId: part.voiceId,
+      voiceName: part.voiceName,
+      catalog: linePlan.voice.catalog,
+      providerUsed: part.providerUsed,
+      modelUsed: part.modelUsed,
+    });
     normalizedLines.push(`${line.speaker || part.voiceName}: ${part.normalizedText}`);
 
     segments.push({
@@ -338,6 +367,8 @@ export async function synthesizeDialogue(
 
   const mastered = await stitchAndMasterAudio(segments, format, config.ffmpegPath || "ffmpeg");
   const normalizedText = normalizedLines.join("\n");
+  const combinedModelUsed =
+    providersUsed.length > 1 ? `mixed (${providersUsed.join(" + ")})` : lastModel;
   return {
     audioBuffer: mastered.buffer,
     format,
@@ -347,15 +378,17 @@ export async function synthesizeDialogue(
     chunkCount: totalChunks,
     charCount: totalChars,
     providerUsed: lastProvider,
-    modelUsed: lastModel,
+    providersUsed,
+    lineDetails,
+    modelUsed: combinedModelUsed,
     voiceId: "dialogue",
     voiceName: `Dialog (${validLines.length} qator)`,
     fallbackUsed: false,
     cacheKey: computeCacheKey({
       text: normalizedText,
       voiceId: "dialogue",
-      provider: lastProvider,
-      model: lastModel,
+      provider: providersUsed.join("+"),
+      model: combinedModelUsed,
       format,
     }),
     fromCache: false,

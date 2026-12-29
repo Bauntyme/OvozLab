@@ -46,6 +46,15 @@ export interface SynthesizeRequest {
   referenceAudioUrl?: string;
 }
 
+export interface DialogueLineDetail {
+  speaker?: string;
+  voiceId: string;
+  voiceName: string;
+  catalog?: VoiceCatalogId;
+  providerUsed: ResolvedProviderId;
+  modelUsed: string;
+}
+
 export interface SynthesizeResult {
   audioBuffer: Buffer;
   format: AudioFormat;
@@ -55,6 +64,8 @@ export interface SynthesizeResult {
   chunkCount: number;
   charCount: number;
   providerUsed: ResolvedProviderId;
+  providersUsed?: ResolvedProviderId[];
+  lineDetails?: DialogueLineDetail[];
   modelUsed: string;
   voiceId: string;
   voiceName: string;
@@ -67,6 +78,7 @@ export interface SynthesizeResult {
 export interface DialogueLineInput {
   speaker?: string;
   voiceId: string;
+  provider?: ProviderId;
   text: string;
   emotion?: EmotionKey;
   pauseAfterMs?: number;

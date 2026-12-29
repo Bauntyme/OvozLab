@@ -386,6 +386,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
           z.object({
             speaker: z.string().optional(),
             voiceId: z.string().min(1),
+            provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
             emotion: z
               .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -452,18 +453,22 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         fallbackUsed: result.fallbackUsed,
         createdAt: new Date().toISOString(),
       };
+      const providersUsed = result.providersUsed ?? [result.providerUsed];
       await store.saveGeneration(record);
       await store.addAuditLog({
         id: randomUUID(),
         userId: auth.userId,
         source: record.source,
         action: "synthesize_dialogue",
-        detail: `${parsed.data.lines.length} qator • ${Math.round(record.durationMs / 100) / 10}s`,
+        detail: `${parsed.data.lines.length} qator (${providersUsed.join(" + ")}) • ${Math.round(record.durationMs / 100) / 10}s`,
         actor: auth.actor,
         createdAt: record.createdAt,
       });
       res.json({
         ...record,
+        providersUsed,
+        lineDetails: result.lineDetails,
+        isMixed: providersUsed.length > 1,
         audioUrl: buildAudioPublicUrl(getBaseUrl(req), record),
       });
     } catch (err) {

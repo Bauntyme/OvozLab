@@ -52,14 +52,38 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     const apiKey = keyRes.body.apiKey as string;
     expect(apiKey.startsWith("ovz_live_")).toBe(true);
 
+    const mcpInit = await request(app)
+      .post("/mcp")
+      .set("Authorization", `Bearer ${apiKey}`)
+      .set("Accept", "application/json, text/event-stream")
+      .send({
+        jsonrpc: "2.0",
+        id: 0,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "test-client", version: "1.0.0" },
+        },
+      });
+    expect(mcpInit.status).toBe(200);
+    const initText = JSON.stringify(mcpInit.body) + mcpInit.text;
+    expect(initText).toContain("Gapiring v2");
+    expect(initText).toContain("Navoiy TTS");
+    expect(initText).toContain("hf-umid");
+    expect(initText).toContain("gp-f1-news");
+
     const mcpRes = await request(app)
       .post("/mcp")
       .set("Authorization", `Bearer ${apiKey}`)
       .set("Accept", "application/json, text/event-stream")
       .send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(mcpRes.status).toBe(200);
-    expect(JSON.stringify(mcpRes.body) + mcpRes.text).toContain("synthesize_speech");
-    expect(JSON.stringify(mcpRes.body) + mcpRes.text).toContain("list_voices");
+    const toolsText = JSON.stringify(mcpRes.body) + mcpRes.text;
+    expect(toolsText).toContain("synthesize_speech");
+    expect(toolsText).toContain("list_voices");
+    expect(toolsText).toContain("Aralash (mix) dialog");
+    expect(toolsText).not.toContain("Doim Navoiy TTS GPU");
   });
 
   it("completes OAuth 2.1 DCR + PKCE S256 token flow", async () => {
