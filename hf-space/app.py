@@ -197,10 +197,45 @@ def _load_emotions_map(emotions_path: Path) -> dict:
     return lookup
 
 
+def _ensure_torchaudio():
+    """ZeroGPU'dagi pre-installed torch versiyasini BUZMASDAN mos torchaudio'ni o'rnatadi."""
+    try:
+        import torchaudio
+        print(f"[OvozLab] torchaudio tayyor: {torchaudio.__version__}")
+        return
+    except ModuleNotFoundError:
+        pass
+
+    import torch
+
+    full_ver = torch.__version__
+    base_ver = full_ver.split("+")[0]
+    cuda_tag = full_ver.split("+")[1] if "+" in full_ver else ""
+    print(f"[OvozLab] torch={full_ver} — mos torchaudio=={base_ver} o'rnatilmoqda (--no-deps)...")
+
+    if cuda_tag.startswith("cu"):
+        res = subprocess.run(
+            [
+                sys.executable, "-m", "pip", "install", "-q", "--no-deps",
+                f"torchaudio=={base_ver}",
+                "--index-url", f"https://download.pytorch.org/whl/{cuda_tag}",
+            ]
+        )
+        if res.returncode == 0:
+            return
+
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "-q", "--no-deps", f"torchaudio=={base_ver}"],
+        check=True,
+    )
+
+
 def _prepare_files_on_cpu():
-    """Faqat git clone va model yuklash (CPU'da, 0 GPU-soniya; runtime pip install YO'Q!)."""
+    """Faqat torchaudio tekshiruvi, git clone va model yuklash (CPU'da, 0 GPU-soniya)."""
     if _STATE["prepared"]:
         return
+
+    _ensure_torchaudio()
 
     if MODEL_BACKEND in ("sayro", "chatterbox"):
         _STATE["prepared"] = True
@@ -263,7 +298,6 @@ def _resolve_emotion_entry(emotion_raw: str) -> dict:
 @spaces.GPU(duration=calc_gpu_duration)
 def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> str:
     import torch
-    import torchaudio
 
     out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
     backend = _STATE["backend"]
@@ -292,8 +326,8 @@ def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> 
         if _STATE["gpu_model"] is None:
             _STATE["gpu_model"] = ChatterboxTTS.from_pretrained(device="cuda")
         wav_tensor = _STATE["gpu_model"].generate(text=text, audio_prompt_path=ref_path)
-        ta_audio = wav_tensor.detach().cpu()
-        torchaudio.save(str(out_wav), ta_audio, 24000)
+        ta_audio = wav_tensor.detach().cpu().squeeze(0).numpy()
+        sf.write(str(out_wav), ta_audio, 24000)
         return str(out_wav)
 
     # Default: aisha-org/navoiy-tts (in-process cached CosyVoice2!)
@@ -345,7 +379,7 @@ def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> 
         raise RuntimeError("Model audio qaytarmadi.")
 
     audio = torch.cat(chunks, dim=1)
-    torchaudio.save(str(out_wav), audio, 24000)
+    sf.write(str(out_wav), audio.squeeze(0).numpy(), 24000)
     return str(out_wav)
 
 
