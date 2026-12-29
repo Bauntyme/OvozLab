@@ -14,23 +14,24 @@ export interface HfSpaceSynthesizeOptions {
 function mapEmotionForNavoiy(emotion: EmotionKey): string {
   switch (emotion) {
     case "happy":
-    case "excited":
     case "laughs":
       return "happy";
+    case "excited":
+    case "surprised":
+      return emotion;
     case "warm":
       return "warm";
-    case "calm":
     case "whisper":
-      return "calm";
+      return "whispers";
     case "sad":
       return "sad";
     case "angry":
+      return "angry";
+    case "calm":
     case "serious":
-      return "serious";
-    case "surprised":
-      return "excited";
+    case "neutral":
     default:
-      return "warm";
+      return "calm";
   }
 }
 

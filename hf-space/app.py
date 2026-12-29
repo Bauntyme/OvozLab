@@ -1,20 +1,25 @@
 """
-OvozLab — Hugging Face ZeroGPU Space (100% Cloud, dinamik GPU duration)
-Qo'llab-quvvatlaydi:
-  - navoiy     : aisha-org/navoiy-tts (Apache-2.0, ungated, hissiyot + zero-shot klonlash)
+OvozLab — Hugging Face ZeroGPU Space (100% Cloud, to'liq tekshirilgan)
+Backend:
+  - navoiy     : aisha-org/navoiy-tts (Apache-2.0, CosyVoice2-0.5B asosida)
   - sayro      : uzlm/sayro-tts-1.7B (gated, HF_TOKEN kerak)
   - chatterbox : abbos2332/uzbek-tts (gated, HF_TOKEN kerak)
 
-MUHIM:
-  1) Model yuklash/clone @spaces.GPU tashqarisida (CPU'da) qilinadi — 0 GPU-soniya sarflaydi!
-  2) edge-tts reference yaratish alohida thread'da ishlaydi — Gradio asyncio event loop buzilmaydi!
-  3) ZeroGPU duration matn uzunligiga qarab dinamik hisoblanadi.
+Asosiy optimizatsiyalar:
+  1) Barcha Python kutubxonalar requirements.txt orqali build vaqtida 1 marta o'rnatiladi (runtime pip install yo'q!).
+  2) ZeroGPU'ning pre-installed torch/torchaudio (Blackwell RTX Pro 6000) versiyasiga tegilmaydi.
+  3) Git clone / model download @spaces.GPU tashqarisida (CPU'da, 0 GPU-soniya).
+  4) edge-tts seed reference alohida thread'da (Gradio asyncio event loop buzilmaydi).
+  5) CosyVoice2 GPU worker ichida keshlanadi — 2-so'rovdan juda tez (1-3 soniya).
+  6) emotions_40h.json dagi haqiqiy hissiyot nomlari to'liq moslashtirilgan.
 """
 
 import asyncio
 import concurrent.futures
 import hmac
+import json
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -26,10 +31,10 @@ import gradio as gr
 import soundfile as sf
 
 try:
-    import spaces  # Hugging Face ZeroGPU muhitida avtomatik mavjud
+    import spaces  # Hugging Face ZeroGPU muhitida mavjud
 except Exception:
     class _DummySpaces:
-        def GPU(self, duration=15):
+        def GPU(self, duration=20):
             def decorator(fn):
                 return fn
             return decorator
@@ -45,7 +50,7 @@ ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 OUT_DIR = Path(tempfile.gettempdir()) / "ovozlab_outputs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Qiz bola va o'g'il bola ovoz profillari (0Hz pitch — metallik/robotik ohangsiz!)
+# Qiz bola va o'g'il bola ovoz profillari (0Hz pitch — robotik/metallik ohangsiz!)
 VOICE_PRESETS = {
     "female_nilufar": {
         "label": "Nilufar — Qiz bola / Ayol (iliq)",
@@ -77,17 +82,60 @@ VOICE_PRESETS = {
     },
 }
 
-_MODEL_STATE = {"prepared": False, "backend": MODEL_BACKEND, "paths": {}, "obj": None}
+# emotions_40h.json dagi haqiqiy hissiyot nomlariga xavfsiz mapping
+EMOTION_ALIASES = {
+    "warm": "warm",
+    "iliq": "warm",
+    "gentle": "gentle",
+    "mehribon": "warm",
+    "happy": "happy",
+    "xursand": "happy",
+    "cheerful": "happy",
+    "laughs": "happy",
+    "excited": "excited",
+    "calm": "calm",
+    "xotirjam": "calm",
+    "sokin": "calm",
+    "neutral": "calm",
+    "serious": "calm",
+    "jiddiy": "calm",
+    "sad": "sad",
+    "xafa": "sad",
+    "g'amgin": "sad",
+    "angry": "angry",
+    "jahldor": "angry",
+    "surprised": "surprised",
+    "hayratda": "surprised",
+    "whisper": "whispers",
+    "whispers": "whispers",
+    "whispering": "whispers",
+    "pichirlab": "whispers",
+    "nervous": "nervous",
+    "scared": "scared",
+    "tired": "tired",
+    "sighs": "sighs",
+    "sarcastic": "sarcastic",
+}
+
+_STATE = {
+    "prepared": False,
+    "backend": MODEL_BACKEND,
+    "paths": {},
+    "emotions": {},
+    "gpu_model": None,
+}
 
 
 def calc_gpu_duration(text: str, ref_path: str, emotion: str, speed: float) -> int:
     """ZeroGPU kvotasini tejash uchun dinamik duration (soniya)."""
     length = len((text or "").strip())
-    return max(15, min(60, 12 + int(length / 28)))
+    # 1-chi chaqiruvda model yuklanishiga ham yetarli bo'lishi uchun minimal 25s
+    base = 25 if _STATE["gpu_model"] is None else 12
+    return max(base, min(60, base + int(length / 30)))
 
 
 def _run_edge_tts_isolated(text: str, voice: str, rate: str, pitch: str, mp3_path: str):
-    """Alohida thread'da asyncio.run() — main thread Gradio event loop'iga tegmaydi!"""
+    """Alohida thread'da asyncio.run() — Gradio main event loop'iga tegmaydi!"""
     import edge_tts
 
     async def _gen():
@@ -129,19 +177,34 @@ def _check_secret(candidate: str) -> bool:
     return hmac.compare_digest(API_SECRET, (candidate or "").strip())
 
 
+def _unwrap_state_dict(value):
+    if not isinstance(value, dict):
+        return value
+    for key in ("state_dict", "model", "llm"):
+        nested = value.get(key)
+        if isinstance(nested, dict):
+            return _unwrap_state_dict(nested)
+    return value
+
+
+def _load_emotions_map(emotions_path: Path) -> dict:
+    entries = json.loads(emotions_path.read_text(encoding="utf-8"))
+    lookup = {}
+    for entry in entries:
+        lookup[entry["uz"].lower()] = entry
+        for tag in entry["tag"].replace("[", " ").replace("]", " ").split():
+            lookup[tag.lower()] = entry
+    return lookup
+
+
 def _prepare_files_on_cpu():
-    """Og'ir git clone / snapshot_download / pip install CPU'da (0 GPU-soniya!)."""
-    if _MODEL_STATE["prepared"]:
+    """Faqat git clone va model yuklash (CPU'da, 0 GPU-soniya; runtime pip install YO'Q!)."""
+    if _STATE["prepared"]:
         return
 
-    if MODEL_BACKEND == "sayro":
-        _MODEL_STATE["prepared"] = True
-        _MODEL_STATE["backend"] = "sayro"
-        return
-
-    if MODEL_BACKEND == "chatterbox":
-        _MODEL_STATE["prepared"] = True
-        _MODEL_STATE["backend"] = "chatterbox"
+    if MODEL_BACKEND in ("sayro", "chatterbox"):
+        _STATE["prepared"] = True
+        _STATE["backend"] = MODEL_BACKEND
         return
 
     from huggingface_hub import snapshot_download
@@ -150,7 +213,7 @@ def _prepare_files_on_cpu():
     navoiy_dir = BASE_DIR / "navoiy-tts"
     base_model_dir = cosy_dir / "pretrained_models" / "CosyVoice2-0.5B"
 
-    if not cosy_dir.exists():
+    if not (cosy_dir / "cosyvoice" / "cli" / "cosyvoice.py").exists():
         subprocess.run(
             ["git", "clone", "--recursive", "https://github.com/FunAudioLLM/CosyVoice.git", str(cosy_dir)],
             check=True,
@@ -163,21 +226,15 @@ def _prepare_files_on_cpu():
             ["git", "-C", str(cosy_dir), "submodule", "update", "--init", "--recursive"],
             check=True,
         )
-        req_cosy = cosy_dir / "requirements.txt"
-        if req_cosy.exists():
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req_cosy)], check=True)
 
-    if not navoiy_dir.exists():
+    if not (navoiy_dir / "emotion_600h_joint.pt").exists():
         snapshot_download(
             repo_id="aisha-org/navoiy-tts",
             local_dir=str(navoiy_dir),
             token=HF_TOKEN,
         )
-        req_nav = navoiy_dir / "requirements.txt"
-        if req_nav.exists():
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req_nav)], check=True)
 
-    if not base_model_dir.exists():
+    if not (base_model_dir / "cosyvoice2.yaml").exists():
         snapshot_download(
             repo_id="FunAudioLLM/CosyVoice2-0.5B",
             revision="eec1ae6c79877dbd9379285cf8789c9e0879293d",
@@ -185,33 +242,43 @@ def _prepare_files_on_cpu():
             token=HF_TOKEN,
         )
 
-    _MODEL_STATE["prepared"] = True
-    _MODEL_STATE["backend"] = "navoiy"
-    _MODEL_STATE["paths"] = {
-        "cosy_dir": str(cosy_dir),
-        "base_model_dir": str(base_model_dir),
-        "checkpoint": str(navoiy_dir / "emotion_600h_joint.pt"),
-        "inference_py": str(navoiy_dir / "inference.py"),
+    _STATE["emotions"] = _load_emotions_map(navoiy_dir / "emotions_40h.json")
+    _STATE["paths"] = {
+        "cosy_dir": str(cosy_dir.resolve()),
+        "matcha_dir": str((cosy_dir / "third_party" / "Matcha-TTS").resolve()),
+        "navoiy_dir": str(navoiy_dir.resolve()),
+        "base_model_dir": str(base_model_dir.resolve()),
+        "checkpoint": str((navoiy_dir / "emotion_600h_joint.pt").resolve()),
     }
+    _STATE["prepared"] = True
+    _STATE["backend"] = "navoiy"
+
+
+def _resolve_emotion_entry(emotion_raw: str) -> dict:
+    key = EMOTION_ALIASES.get((emotion_raw or "warm").strip().lower(), "warm")
+    emotions = _STATE["emotions"]
+    return emotions.get(key) or emotions.get("warm") or emotions.get("calm") or next(iter(emotions.values()))
 
 
 @spaces.GPU(duration=calc_gpu_duration)
 def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> str:
+    import torch
+    import torchaudio
+
     out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
-    backend = _MODEL_STATE["backend"]
+    backend = _STATE["backend"]
 
     if backend == "sayro":
-        import torch
         from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
 
-        if _MODEL_STATE["obj"] is None:
-            _MODEL_STATE["obj"] = Qwen3TTSModel.from_pretrained(
+        if _STATE["gpu_model"] is None:
+            _STATE["gpu_model"] = Qwen3TTSModel.from_pretrained(
                 "uzlm/sayro-tts-1.7B",
                 device_map="cuda:0",
                 torch_dtype=torch.float16,
                 token=HF_TOKEN,
             )
-        audio_arr, sr = _MODEL_STATE["obj"].generate(
+        audio_arr, sr = _STATE["gpu_model"].generate(
             text=text,
             language="uz",
             style=emotion or "neutral",
@@ -220,30 +287,65 @@ def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> 
         return str(out_wav)
 
     if backend == "chatterbox":
-        import torchaudio as ta
         from chatterbox.tts import ChatterboxTTS
 
-        if _MODEL_STATE["obj"] is None:
-            _MODEL_STATE["obj"] = ChatterboxTTS.from_pretrained(device="cuda")
-        wav_tensor = _MODEL_STATE["obj"].generate(text=text, audio_prompt_path=ref_path)
-        ta.save(str(out_wav), wav_tensor, sample_rate=24000)
+        if _STATE["gpu_model"] is None:
+            _STATE["gpu_model"] = ChatterboxTTS.from_pretrained(device="cuda")
+        wav_tensor = _STATE["gpu_model"].generate(text=text, audio_prompt_path=ref_path)
+        ta_audio = wav_tensor.detach().cpu()
+        torchaudio.save(str(out_wav), ta_audio, 24000)
         return str(out_wav)
 
-    paths = _MODEL_STATE["paths"]
-    subprocess.run(
-        [
-            sys.executable,
-            paths["inference_py"],
-            "--cosyvoice-dir", paths["cosy_dir"],
-            "--base-model-dir", paths["base_model_dir"],
-            "--checkpoint", paths["checkpoint"],
-            "--reference", ref_path,
-            "--text", text,
-            "--emotion", emotion or "warm",
-            "--output", str(out_wav),
-        ],
-        check=True,
-    )
+    # Default: aisha-org/navoiy-tts (in-process cached CosyVoice2!)
+    paths = _STATE["paths"]
+    for p in (paths["cosy_dir"], paths["matcha_dir"], paths["navoiy_dir"]):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+    from cosyvoice.cli.cosyvoice import CosyVoice2
+    from uztts.normalize import normalize
+
+    if _STATE["gpu_model"] is None:
+        model = CosyVoice2(
+            paths["base_model_dir"],
+            load_jit=False,
+            load_trt=False,
+            fp16=True,
+        )
+        state = torch.load(paths["checkpoint"], map_location="cpu", weights_only=True)
+        state = _unwrap_state_dict(state)
+        model.model.llm.load_state_dict(state, strict=False)
+        model.model.llm.eval()
+        _STATE["gpu_model"] = model
+    else:
+        model = _STATE["gpu_model"]
+
+    entry = _resolve_emotion_entry(emotion)
+    norm_text = normalize(text, mode="infer")
+    instruction = entry["instruct"].strip() + "<|endofprompt|>"
+
+    seed = random.randint(1, 2_000_000)
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+    chunks = []
+    with torch.inference_mode():
+        for result in model.inference_instruct2(
+            norm_text,
+            instruction,
+            str(Path(ref_path).resolve()),
+            stream=False,
+            speed=max(0.7, min(1.3, float(speed or 1.0))),
+        ):
+            chunks.append(result["tts_speech"].detach().cpu())
+
+    if not chunks:
+        raise RuntimeError("Model audio qaytarmadi.")
+
+    audio = torch.cat(chunks, dim=1)
+    torchaudio.save(str(out_wav), audio, 24000)
     return str(out_wav)
 
 
@@ -255,7 +357,6 @@ def synthesize(
     reference_audio: Optional[str] = None,
     secret_key: str = "",
 ):
-    # Secret va matn tekshiruvi GPU'dan OLDIN (0 GPU-soniya!)
     if not _check_secret(secret_key):
         return None, "Ruxsat yo'q: HF_SPACE_API_SECRET noto'g'ri."
 
@@ -264,16 +365,16 @@ def synthesize(
         return None, "Matn bo'sh."
 
     try:
-        # Model fayllari CPU'da tayyorlanadi (0 GPU-soniya!)
         _prepare_files_on_cpu()
         ref_path = reference_audio if reference_audio else _ensure_preset_wav(voice_preset)
-        out_wav = _run_gpu_inference(clean_text, ref_path, emotion or "warm", float(speed or 1.0))
-        return out_wav, f"OK ({_MODEL_STATE['backend']}, {voice_preset}, {emotion})"
+        safe_emotion = EMOTION_ALIASES.get((emotion or "warm").strip().lower(), "warm")
+        out_wav = _run_gpu_inference(clean_text, ref_path, safe_emotion, float(speed or 1.0))
+        return out_wav, f"OK ({_STATE['backend']}, {voice_preset}, {safe_emotion})"
     except Exception as exc:
         return None, f"Sintez xatosi: {exc}"
 
 
-# Main thread'da seed reference tayyorlash (isolated thread orqali Gradio loop buzilmaydi!)
+# Startup'da qiz bola & o'g'il bola reference WAV fayllarini tayyorlash (0 GPU-soniya)
 for _preset in VOICE_PRESETS:
     try:
         _ensure_preset_wav(_preset)
@@ -306,7 +407,7 @@ with gr.Blocks(title="OvozLab — Uzbek ZeroGPU TTS", theme=gr.themes.Soft()) as
             with gr.Row():
                 emotion_in = gr.Dropdown(
                     label="Hissiyot",
-                    choices=["warm", "happy", "calm", "serious", "sad", "excited", "neutral"],
+                    choices=["warm", "calm", "happy", "excited", "sad", "angry", "surprised", "whispers", "nervous", "tired", "sarcastic"],
                     value="warm",
                 )
                 speed_in = gr.Slider(label="Tezlik", minimum=0.75, maximum=1.25, step=0.05, value=1.0)

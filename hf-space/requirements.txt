@@ -1,9 +1,34 @@
+# ZeroGPU + Gradio (torch / torchaudio oldindan o'rnatilgan — tegilmaydi!)
 gradio==5.16.0
 pydantic==2.10.6
 spaces>=0.31.0
-torch>=2.4.0
-torchaudio>=2.4.0
-soundfile>=0.12.1
-huggingface_hub>=0.26.0
+
+# Navoiy TTS & CosyVoice2 inference (build vaqtida 1 marta o'rnatiladi!)
+# deepspeed, tensorrt, wetext/kaldifst kerak emas — inference'da ishlatilmaydi.
+huggingface_hub==0.36.2
+numpy==1.26.4
+transformers==4.51.3
+diffusers>=0.32.2,<0.35
+conformer==0.3.2
+x-transformers==2.11.24
+HyperPyYAML==1.2.3
+hydra-core==1.3.2
+omegaconf==2.3.0
+inflect==7.3.1
+librosa==0.10.2
+lightning==2.2.4
+modelscope>=1.20.0
+networkx==3.1
+onnxruntime>=1.19.0,<1.22
+openai-whisper>=20250625
+soundfile==0.12.1
+scipy>=1.11.0
+einops>=0.6.1
+Unidecode>=1.3.7
+gdown>=5.1.0
+wget>=3.2
+tqdm>=4.66.0
+tiktoken>=0.7.0
+more-itertools>=10.0.0
+numba>=0.58.0
 edge-tts>=7.0.0
-numpy>=1.26.0
