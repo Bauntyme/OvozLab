@@ -41,13 +41,13 @@ export function StudioPage({
   const [text, setText] = useState(
     "Assalomu alaykum! Men OvozLab — o‘zbek tilida tiniq, ravon va tabiiy gapiruvchi ovoz studiyasiman."
   );
-  const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "hf-nilufar");
-  const [catalog, setCatalog] = useState<"navoiy_uz" | "kittentts">("navoiy_uz");
+  const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "gp-m1-news");
+  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "kittentts">("gapiring_uz");
   const [langFilter, setLangFilter] = useState<string>("all");
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
-  const [provider, setProvider] = useState<ProviderId>("hf_space");
+  const [provider, setProvider] = useState<ProviderId>("auto");
   const [model, setModel] = useState("eleven_v4");
-  const [emotion, setEmotion] = useState("warm");
+  const [emotion, setEmotion] = useState("serious");
   const [speed, setSpeed] = useState(1.0);
   const [pauseScale, setPauseScale] = useState(1.0);
   const [format, setFormat] = useState<AudioFormat>("mp3");
@@ -63,22 +63,29 @@ export function StudioPage({
     if (catalog === "kittentts") {
       if (v.provider !== "kittentts") return false;
       if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
+    } else if (catalog === "navoiy_uz") {
+      if (v.provider !== "hf_space") return false;
     } else {
-      if (v.provider === "kittentts") return false;
+      if (v.provider !== "gapiring") return false;
     }
     return genderFilter === "all" ? true : v.gender === genderFilter;
   });
   const selectedVoice = voices.find((v) => v.id === voiceId) ?? filteredVoices[0] ?? voices[0];
 
-  const switchCatalog = (next: "navoiy_uz" | "kittentts") => {
+  const switchCatalog = (next: "gapiring_uz" | "navoiy_uz" | "kittentts") => {
     setCatalog(next);
     setLangFilter("all");
     const first = voices.find((v) =>
-      next === "kittentts" ? v.provider === "kittentts" : v.provider !== "kittentts"
+      next === "kittentts"
+        ? v.provider === "kittentts"
+        : next === "navoiy_uz"
+          ? v.provider === "hf_space"
+          : v.provider === "gapiring"
     );
     if (first) setVoiceId(first.id);
-    setProvider(next === "kittentts" ? "kittentts" : "hf_space");
+    setProvider(next === "kittentts" ? "kittentts" : next === "navoiy_uz" ? "hf_space" : "gapiring");
     setNormalizeText(next !== "kittentts");
+    setEmotion(next === "gapiring_uz" ? "serious" : "warm");
   };
 
   const insertAtEnd = (snippet: string) => {
@@ -124,6 +131,7 @@ export function StudioPage({
     }
   };
 
+  const hasGp = providers.some((p) => p.id === "gapiring" && p.configured);
   const hasHf = providers.some((p) => p.id === "hf_space" && p.configured);
   const hasKt = providers.some((p) => p.id === "kittentts" && p.configured);
   const hasEl = providers.some((p) => p.id === "elevenlabs" && p.configured);
@@ -133,13 +141,17 @@ export function StudioPage({
     <div className="flex flex-col min-h-screen lg:h-screen">
       {/* Studio Top Bar */}
       <header className="h-14 shrink-0 px-5 sm:px-6 border-b border-white/[0.06] flex items-center justify-between gap-4 bg-[#0B0B0C]">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <h1 className="text-[15px] font-semibold tracking-[-0.02em] text-white truncate">
             Speech Studio
           </h1>
           <span className="hidden sm:inline text-zinc-700">/</span>
+          <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-[0.06em] text-zinc-400">
+            {catalog === "gapiring_uz" ? "Gapiring UZ" : catalog === "navoiy_uz" ? "Navoiy UZ" : "KittenTTS 2"}
+          </span>
+          <span className="hidden sm:inline text-zinc-700">/</span>
           <span className="hidden sm:inline text-[12px] text-zinc-500 truncate">
-            {selectedVoice ? selectedVoice.name : "Navoiy TTS"}
+            {selectedVoice ? selectedVoice.name : "—"}
           </span>
         </div>
 
@@ -289,28 +301,36 @@ export function StudioPage({
         <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.07] bg-[#0E0E10] overflow-y-auto divide-y divide-white/[0.06]">
           {/* Section: Voice */}
           <div className="p-5 space-y-3">
-            {/* Catalog Switcher */}
-            <div className="grid grid-cols-2 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[11px]">
-              <button
-                onClick={() => switchCatalog("navoiy_uz")}
-                className={`py-1.5 rounded font-medium transition cursor-pointer ${
-                  catalog === "navoiy_uz"
-                    ? "bg-[#F4F4F5] text-[#09090B]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                Navoiy (UZ)
-              </button>
-              <button
-                onClick={() => switchCatalog("kittentts")}
-                className={`py-1.5 rounded font-medium transition cursor-pointer ${
-                  catalog === "kittentts"
-                    ? "bg-[#F4F4F5] text-[#09090B]"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                KittenTTS 2
-              </button>
+            {/* 3-Catalog Switcher */}
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[10.5px]">
+                {(
+                  [
+                    ["gapiring_uz", "Gapiring"],
+                    ["navoiy_uz", "Navoiy"],
+                    ["kittentts", "Kitten 2"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => switchCatalog(id)}
+                    className={`py-1.5 rounded font-medium transition cursor-pointer ${
+                      catalog === id
+                        ? "bg-[#F4F4F5] text-[#09090B]"
+                        : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10.5px] font-mono text-zinc-500 px-0.5">
+                {catalog === "gapiring_uz"
+                  ? "O‘zbekcha · 24/7 CPU · Jiddiy diktor"
+                  : catalog === "navoiy_uz"
+                    ? "O‘zbekcha · GPU · Hissiyot & klon"
+                    : "Boshqa tillar: EN / RU / TR / AR / FR / IT / NL"}
+              </div>
             </div>
 
             {catalog === "kittentts" && (
@@ -485,6 +505,7 @@ export function StudioPage({
                   className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-2 text-[12px] text-white focus:outline-none"
                 >
                   <option value="auto">Avto</option>
+                  <option value="gapiring">Gapiring {hasGp ? "●" : "○"}</option>
                   <option value="hf_space">Navoiy {hasHf ? "●" : "○"}</option>
                   <option value="kittentts">KittenTTS {hasKt ? "●" : "○"}</option>
                   <option value="elevenlabs">11Labs {hasEl ? "●" : "○"}</option>

@@ -62,7 +62,9 @@ export function App() {
     );
   }
 
-  const gpuReady = Boolean(meta?.providers.some((p) => p.id === "hf_space" && p.configured));
+  const gpuReady = Boolean(
+    meta?.providers.some((p) => (p.id === "gapiring" || p.id === "hf_space") && p.configured)
+  );
 
   return (
     <div className="min-h-screen flex bg-[#0B0B0C] text-[#F4F4F5]">

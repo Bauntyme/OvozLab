@@ -15,7 +15,7 @@ COPY apps ./apps
 
 RUN npm run build
 
-# Stage 2: Lean Render runtime (Node 22 + ffmpeg + Python edge-tts)
+# Stage 2: Lean Render runtime (Node 22 + ffmpeg + Python Gapiring v2 24/7 CPU)
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 
@@ -26,12 +26,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+ENV HF_HOME=/app/hf_cache \
+    ORT_DISABLE_TELEMETRY=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
 RUN python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip edge-tts
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip "gapiring==0.2.1" \
+    && mkdir -p /app/hf_cache \
+    && /opt/venv/bin/python -c "from gapiring import Gapiring; Gapiring('edge', threads=1)"
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    EDGE_TTS_PYTHON=/opt/venv/bin/python \
+    GAPIRING_PYTHON=/opt/venv/bin/python \
+    GAPIRING_MODEL=edge \
+    GAPIRING_SCRIPT_PATH=/app/scripts/gapiring_synth.py \
     STORAGE_DIR=/app/storage
 
 COPY package.json package-lock.json ./
@@ -46,6 +54,7 @@ COPY --from=builder /app/packages/uzbek-nlp/dist packages/uzbek-nlp/dist
 COPY --from=builder /app/packages/tts-core/dist packages/tts-core/dist
 COPY --from=builder /app/apps/server/dist apps/server/dist
 COPY --from=builder /app/apps/web/dist apps/web/dist
+COPY scripts/gapiring_synth.py scripts/gapiring_synth.py
 
 RUN mkdir -p /app/storage && chown -R node:node /app
 USER node

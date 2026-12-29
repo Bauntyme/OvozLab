@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_VOICES,
+  GAPIRING_VOICES,
   KITTENTTS_ALLOWED_LANGS,
   KITTENTTS_VOICES,
   NAVOIY_VOICES,
@@ -12,9 +13,13 @@ import {
 } from "../src/index.js";
 
 describe("tts-core", () => {
-  it("keeps Navoiy TTS GPU first and isolates KittenTTS allowed languages", () => {
+  it("keeps three separate catalogs: gapiring_uz, navoiy_uz, kittentts", () => {
+    expect(GAPIRING_VOICES.length).toBeGreaterThanOrEqual(10);
+    expect(GAPIRING_VOICES.every((v) => v.provider === "gapiring" && v.catalog === "gapiring_uz")).toBe(true);
+    expect(GAPIRING_VOICES.some((v) => v.id === "gp-m1-news" && v.gapiringSerious)).toBe(true);
+
     expect(NAVOIY_VOICES.every((v) => v.provider === "hf_space" && v.catalog === "navoiy_uz")).toBe(true);
-    expect(BUILTIN_VOICES[0].id).toBe("hf-nilufar");
+    expect(BUILTIN_VOICES[0].id).toBe("gp-m1-news");
     expect(findFallbackHfVoice("female").id).toBe("hf-nilufar");
     expect(findFallbackHfVoice("male").id).toBe("hf-davron");
 
@@ -30,23 +35,23 @@ describe("tts-core", () => {
     }
   });
 
-  it("remaps legacy edge-tts IDs to hf_space and routes kittentts separately", () => {
+  it("isolates each catalog to its own provider with no accidental fallback", () => {
     expect(resolveVoiceById(BUILTIN_VOICES, "uz-malika").id).toBe("hf-sevara");
     expect(resolveVoiceById(BUILTIN_VOICES, "uz-sardor").id).toBe("hf-davron");
     expect(resolveVoiceById(BUILTIN_VOICES, "uz-madina").id).toBe("hf-nilufar");
     expect(resolveVoiceById(BUILTIN_VOICES, "Sardor").id).toBe("hf-davron");
 
     const cfg = {
-      defaultProvider: "hf_space" as const,
+      defaultProvider: "gapiring" as const,
+      gapiringEnabled: true,
       hfSpaceUrl: "https://example.gradio.live",
       kittenTtsUrl: "https://kitten.gradio.live",
     };
+    expect(resolveProvider("auto", GAPIRING_VOICES[0], cfg)).toBe("gapiring");
     expect(resolveProvider("auto", NAVOIY_VOICES[0], cfg)).toBe("hf_space");
-    expect(resolveProvider("edge_tts", NAVOIY_VOICES[0], cfg)).toBe("hf_space");
     expect(resolveProvider("auto", KITTENTTS_VOICES[0], cfg)).toBe("kittentts");
-    expect(resolveProvider("kittentts", KITTENTTS_VOICES[0], cfg)).toBe("kittentts");
-    expect(() => resolveProvider("kittentts", KITTENTTS_VOICES[0], { defaultProvider: "hf_space" })).toThrow(/KITTENTTS_URL/);
-    expect(() => resolveProvider("hf_space", NAVOIY_VOICES[0], { defaultProvider: "hf_space" })).toThrow(/HF_SPACE_URL/);
+    expect(() => resolveProvider("kittentts", KITTENTTS_VOICES[0], { defaultProvider: "gapiring" })).toThrow(/KITTENTTS_URL/);
+    expect(() => resolveProvider("hf_space", NAVOIY_VOICES[0], { defaultProvider: "gapiring" })).toThrow(/HF_SPACE_URL/);
   });
 
   it("blocks eleven_multilingual_v2 for Uzbek and accepts v4/v3/flash_v2_5", () => {

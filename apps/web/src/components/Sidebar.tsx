@@ -63,7 +63,7 @@ export function Sidebar({
                 }`}
               />
               <span className="text-[10px] font-mono uppercase tracking-[0.06em] text-zinc-500">
-                {gpuReady ? "GPU Ready" : "Offline"}
+                {gpuReady ? "24/7 Ready" : "Offline"}
               </span>
             </div>
           </div>

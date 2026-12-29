@@ -9,10 +9,15 @@ dotenv.config({ path: resolve(process.cwd(), ".env") });
 const isProd = process.env.NODE_ENV === "production";
 
 function parseProviderId(raw?: string): ProviderId {
-  if (raw === "hf_space" || raw === "kittentts" || raw === "elevenlabs" || raw === "auto") {
+  if (raw === "gapiring" || raw === "hf_space" || raw === "kittentts" || raw === "elevenlabs" || raw === "auto") {
     return raw;
   }
-  return "hf_space";
+  return "gapiring";
+}
+
+function parseGapiringModel(raw?: string): "edge" | "large" | "nano" {
+  if (raw === "large" || raw === "nano" || raw === "edge") return raw;
+  return "edge";
 }
 
 const sessionSecret =
@@ -50,6 +55,11 @@ export const appConfig = {
   },
   provider: {
     defaultProvider: parseProviderId(process.env.DEFAULT_PROVIDER),
+    gapiringEnabled: process.env.ENABLE_GAPIRING !== "false",
+    gapiringPython: process.env.GAPIRING_PYTHON?.trim() || "python3",
+    gapiringModel: parseGapiringModel(process.env.GAPIRING_MODEL),
+    gapiringScriptPath:
+      process.env.GAPIRING_SCRIPT_PATH?.trim() || resolve(process.cwd(), "scripts/gapiring_synth.py"),
     hfSpaceUrl: process.env.HF_SPACE_URL?.trim() || undefined,
     hfToken: process.env.HF_TOKEN?.trim() || undefined,
     hfSpaceApiSecret: process.env.HF_SPACE_API_SECRET?.trim() || undefined,

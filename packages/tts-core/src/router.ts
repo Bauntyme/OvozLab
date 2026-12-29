@@ -2,6 +2,7 @@ import { buildSpeechPlan, type SpeechChunk } from "@ovozlab/uzbek-nlp";
 import { stitchAndMasterAudio, type AudioSegmentBuffer } from "./audio-pipeline.js";
 import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
+import { synthesizeWithGapiring } from "./providers/gapiring.js";
 import { synthesizeWithHfSpace } from "./providers/hf-space.js";
 import { synthesizeWithKittenTts } from "./providers/kittentts.js";
 import {
@@ -38,23 +39,48 @@ function batchChunksForGpu(chunks: SpeechChunk[], maxChars = 450): SpeechChunk[]
   return batched;
 }
 
+function applyRulesOnly(text: string, rules: SynthesizeRequest["customRules"]): string {
+  let out = text;
+  for (const r of rules ?? []) {
+    if (!r.pattern) continue;
+    try {
+      const rx = r.isRegex
+        ? new RegExp(r.pattern, r.caseSensitive ? "g" : "gi")
+        : new RegExp(r.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), r.caseSensitive ? "g" : "gi");
+      out = out.replace(rx, r.replacement);
+    } catch {
+      // ignore bad regex
+    }
+  }
+  return out;
+}
+
 export function getProviderStatuses(config: ProviderConfig): ProviderStatus[] {
   return [
+    {
+      id: "gapiring",
+      name: "Gapiring v2 (O‘zbekcha 24/7)",
+      configured: config.gapiringEnabled !== false,
+      descriptionUz: "Colab’siz 24/7 CPU: jiddiy, aniq o‘zbekcha diktor va audiokitob (m1/f1), inglizcha so‘zlarni tabiiy o‘qiydi.",
+      costLabelUz: "Bepul 24/7 CPU",
+      supportsCloning: false,
+      supportsEmotions: true,
+    },
     {
       id: "hf_space",
       name: "Navoiy TTS (O‘zbekcha GPU)",
       configured: Boolean(config.hfSpaceUrl?.trim()),
-      descriptionUz: "Asosiy o‘zbekcha katalog — Nilufar, Sevara, Davron, Umid hamda rozilik bilan klonlash.",
+      descriptionUz: "Alohida GPU katalog — Nilufar, Sevara, Davron, Umid hamda rozilik bilan ovoz klonlash.",
       costLabelUz: "Bepul GPU",
       supportsCloning: true,
       supportsEmotions: true,
     },
     {
       id: "kittentts",
-      name: "KittenTTS 2 (Ko‘p tilli)",
+      name: "KittenTTS 2 (Boshqa tillar)",
       configured: Boolean(config.kittenTtsUrl?.trim()),
-      descriptionUz: "Alohida katalog: EN, RU, TR, AR, FR, IT, NL tillarida 42 ta ovoz, hissiyot va klonlash.",
-      costLabelUz: "Bepul GPU (alohida worker)",
+      descriptionUz: "Alohida ko‘p tilli katalog: EN, RU, TR, AR, FR, IT, NL tillarida 42 ta ovoz, hissiyot va klonlash.",
+      costLabelUz: "Bepul GPU (alohida)",
       supportsCloning: true,
       supportsEmotions: true,
     },
@@ -77,29 +103,32 @@ export function resolveProvider(
 ): ResolvedProviderId {
   const raw = requested === "edge_tts" ? "hf_space" : requested;
 
-  // KittenTTS ovozi tanlangan bo'lsa doim kittentts worker'ga yo'naltiriladi
+  // Har bir katalog qat'iy o'z provayderiga bog'lanadi (aralashib ketmaydi!)
   if (raw === "kittentts" || voice.provider === "kittentts") {
     if (config.kittenTtsUrl?.trim()) return "kittentts";
     throw new Error("KITTENTTS_URL sozlanmagan. KittenTTS 2 worker havolasini Render Environment'ga qo\u2018ying.");
   }
 
-  const pref = raw && raw !== "auto" ? raw : config.defaultProvider;
+  if (raw === "gapiring" || voice.provider === "gapiring") {
+    if (config.gapiringEnabled !== false) return "gapiring";
+    throw new Error("Gapiring v2 o\u2018chirilgan.");
+  }
 
-  if (pref === "elevenlabs") {
+  if (raw === "elevenlabs" || voice.provider === "elevenlabs") {
     if (config.elevenLabsApiKey?.trim()) return "elevenlabs";
-    if (config.hfSpaceUrl?.trim()) return "hf_space";
-    throw new Error("ELEVENLABS_API_KEY va HF_SPACE_URL sozlanmagan.");
+    if (raw === "elevenlabs") throw new Error("ELEVENLABS_API_KEY sozlanmagan.");
   }
 
-  if (pref === "hf_space") {
+  if (raw === "hf_space" || voice.provider === "hf_space") {
     if (config.hfSpaceUrl?.trim()) return "hf_space";
-    throw new Error("HF_SPACE_URL sozlanmagan. Colab / GPU server havolasini Render Environment'ga qo\u2018ying.");
+    throw new Error("HF_SPACE_URL sozlanmagan. Navoiy TTS GPU serverini ulang yoki Gapiring v2 katalogidan foydalaning.");
   }
 
-  if (voice.provider === "elevenlabs" && config.elevenLabsApiKey?.trim()) return "elevenlabs";
+  if (config.defaultProvider === "gapiring" && config.gapiringEnabled !== false) return "gapiring";
   if (config.hfSpaceUrl?.trim()) return "hf_space";
+  if (config.gapiringEnabled !== false) return "gapiring";
   if (config.elevenLabsApiKey?.trim()) return "elevenlabs";
-  throw new Error("HF_SPACE_URL sozlanmagan. Navoiy TTS GPU serverini ulang.");
+  throw new Error("Hech qaysi TTS provayder sozlanmagan.");
 }
 
 export async function synthesizeSpeech(
@@ -121,7 +150,57 @@ export async function synthesizeSpeech(
     validateElevenLabsModelForUzbek(req.model);
   }
 
-  // KittenTTS (EN/RU/TR/AR/FR/IT/NL) uchun o'zbekcha son/matn normalizatsiyasini ishlatmaymiz!
+  // === Gapiring v2 (24/7 CPU, o'zining literary normalizatori bilan — inglizcha so'zlar saqlanadi!) ===
+  if (targetProvider === "gapiring") {
+    const gpVoice =
+      voice.provider === "gapiring"
+        ? voice
+        : availableVoices.find((v) => v.provider === "gapiring" && v.gender === voice.gender) ??
+          availableVoices.find((v) => v.provider === "gapiring") ??
+          voice;
+    const preparedText = applyRulesOnly(rawText, req.customRules);
+    const cacheKey = computeCacheKey({
+      text: preparedText,
+      voiceId: gpVoice.id,
+      provider: "gapiring",
+      emotion: req.emotion,
+      speed,
+      format,
+      normalizeText: req.normalizeText,
+    });
+
+    const res = await synthesizeWithGapiring({
+      text: preparedText,
+      voice: gpVoice,
+      emotion: req.emotion,
+      speed,
+      config,
+      normalize: req.normalizeText !== false,
+    });
+    const mastered = await stitchAndMasterAudio(
+      [{ buffer: res.buffer, ext: res.ext, pauseAfterMs: 0 }],
+      format,
+      config.ffmpegPath || "ffmpeg"
+    );
+    return {
+      audioBuffer: mastered.buffer,
+      format,
+      mimeType: FORMAT_META[format].mimeType,
+      durationMs: mastered.durationMs,
+      normalizedText: preparedText,
+      chunkCount: 1,
+      charCount: preparedText.length,
+      providerUsed: "gapiring",
+      modelUsed: `gapiring-v2-${config.gapiringModel || "edge"}`,
+      voiceId: gpVoice.id,
+      voiceName: gpVoice.name,
+      fallbackUsed: false,
+      cacheKey,
+      fromCache: false,
+    };
+  }
+
+  // === KittenTTS 2 (EN/RU/TR/AR/FR/IT/NL) ===
   if (targetProvider === "kittentts") {
     const ktVoice =
       voice.provider === "kittentts"
@@ -168,6 +247,7 @@ export async function synthesizeSpeech(
     };
   }
 
+  // === Navoiy TTS GPU / ElevenLabs ===
   const apostropheProfile = targetProvider === "hf_space" ? "unicode" : "ascii";
   const plan = buildSpeechPlan(rawText, {
     apostropheProfile,
@@ -282,8 +362,8 @@ export async function synthesizeDialogue(
   const normalizedLines: string[] = [];
   let totalChars = 0;
   let totalChunks = 0;
-  let lastProvider: ResolvedProviderId = "hf_space";
-  let lastModel = "navoiy-tts (GPU)";
+  let lastProvider: ResolvedProviderId = "gapiring";
+  let lastModel = "gapiring-v2-edge";
 
   for (let i = 0; i < validLines.length; i++) {
     const line = validLines[i];

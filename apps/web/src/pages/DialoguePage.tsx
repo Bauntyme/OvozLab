@@ -18,22 +18,22 @@ interface DialoguePageProps {
 }
 
 export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
-  const defaultFemale = voices.find((v) => v.gender === "female")?.id || "hf-nilufar";
-  const defaultMale = voices.find((v) => v.gender === "male")?.id || "hf-davron";
+  const defaultMale = voices.find((v) => v.provider === "gapiring" && v.gender === "male")?.id || voices.find((v) => v.gender === "male")?.id || "gp-m1-news";
+  const defaultFemale = voices.find((v) => v.provider === "gapiring" && v.gender === "female")?.id || voices.find((v) => v.gender === "female")?.id || "gp-f1-news";
 
   const [lines, setLines] = useState<Line[]>([
     {
       id: "1",
-      speaker: "Nilufar",
-      voiceId: defaultFemale,
-      text: "Assalomu alaykum! Bugun OvozLab haqida gaplashamizmi?",
+      speaker: "Akmal",
+      voiceId: defaultMale,
+      text: "Assalomu alaykum. Bugun OvozLab studiyasidagi uchta alohida katalogni ko‘rib chiqamiz.",
       pauseAfterMs: 450,
     },
     {
       id: "2",
-      speaker: "Davron",
-      voiceId: defaultMale,
-      text: "Albatta! Endi o‘zbek tilida qiz bola va erkak ovozlari bilan bemalol podkast qilsa bo‘ladi.",
+      speaker: "Laylo",
+      voiceId: defaultFemale,
+      text: "Gapiring v2 o‘zbekcha jiddiy diktor, Navoiy TTS GPU klonlash, KittenTTS 2 esa boshqa tillar uchun.",
       pauseAfterMs: 450,
     },
   ]);
@@ -48,7 +48,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       ...prev,
       {
         id: String(Date.now()),
-        speaker: lines.length % 2 === 0 ? "Nilufar" : "Davron",
+        speaker: lines.length % 2 === 0 ? "Akmal" : "Laylo",
         voiceId: nextVoice,
         text: "",
         pauseAfterMs: 450,
@@ -78,7 +78,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
             text,
             pauseAfterMs,
           })),
-        provider: "hf_space",
+        provider: "auto",
         format,
         speed: 1.0,
       });
@@ -141,11 +141,27 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
                 onChange={(e) => updateLine(line.id, { voiceId: e.target.value })}
                 className="flex-1 min-w-[170px] rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
               >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
-                  </option>
-                ))}
+                <optgroup label="Gapiring v2 — O‘zbekcha (24/7 CPU)">
+                  {voices.filter((v) => v.provider === "gapiring").map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} — {v.styleLabelUz}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Navoiy TTS — O‘zbekcha (GPU)">
+                  {voices.filter((v) => v.provider === "hf_space").map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="KittenTTS 2 — Boshqa tillar">
+                  {voices.filter((v) => v.provider === "kittentts").map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.languages[0]?.toUpperCase()})
+                    </option>
+                  ))}
+                </optgroup>
               </select>
               <div className="flex items-center gap-1.5">
                 <input

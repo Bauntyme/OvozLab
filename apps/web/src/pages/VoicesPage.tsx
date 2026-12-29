@@ -11,7 +11,7 @@ interface VoicesPageProps {
 }
 
 export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
-  const [catalog, setCatalog] = useState<"navoiy_uz" | "kittentts" | "cloned">("navoiy_uz");
+  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "kittentts" | "cloned">("gapiring_uz");
   const [langFilter, setLangFilter] = useState<string>("all");
   const [filter, setFilter] = useState<"all" | "female" | "male">("all");
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -33,8 +33,10 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
     } else if (catalog === "kittentts") {
       if (v.provider !== "kittentts") return false;
       if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
+    } else if (catalog === "navoiy_uz") {
+      if (v.provider !== "hf_space" || v.isCloned) return false;
     } else {
-      if (v.provider === "kittentts" || v.isCloned) return false;
+      if (v.provider !== "gapiring") return false;
     }
     if (filter === "female") return v.gender === "female";
     if (filter === "male") return v.gender === "male";
@@ -42,6 +44,11 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
   });
 
   const sampleTextFor = (voice: VoiceInfo): string => {
+    if (voice.provider === "gapiring") {
+      return voice.gender === "male"
+        ? "Assalomu alaykum. Bugun O‘zbekiston bo‘ylab eng muhim yangiliklar va texnologik loyihalarni ko‘rib chiqamiz."
+        : "Assalomu alaykum. OvozLab studiyasi orqali o‘zbek tilida tiniq va jiddiy nutq yaratishingiz mumkin.";
+    }
     if (voice.provider !== "kittentts") {
       return voice.gender === "female"
         ? `Salom! Mening ismim ${voice.name.split(" ")[0]}. Men o‘zbek tilida tiniq gapiraman.`
@@ -65,7 +72,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         text: sampleTextFor(voice),
         voiceId: voice.id,
         provider: voice.provider,
-        emotion: "warm",
+        emotion: voice.provider === "gapiring" ? "serious" : "warm",
         speed: 1.0,
         format: "mp3",
         normalizeText: voice.provider !== "kittentts",
@@ -110,20 +117,23 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.06] pb-5">
         <div>
-          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Ovozlar</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Ovozlar katalogi</h2>
           <p className="text-[13px] text-zinc-400 mt-1">
-            {catalog === "kittentts"
-              ? "KittenTTS 2 — alohida ko‘p tilli katalog (EN, RU, TR, AR, FR, IT, NL)"
-              : catalog === "cloned"
-                ? "Rozilik bilan yuklangan shaxsiy klonlangan ovozlar"
-                : "Navoiy TTS GPU — asosiy o‘zbekcha ovozlar katalogi"}
+            {catalog === "gapiring_uz"
+              ? "Gapiring v2 — o‘zbekcha 24/7 CPU katalog (Colab shart emas, jiddiy diktor va audiokitob)"
+              : catalog === "kittentts"
+                ? "KittenTTS 2 — boshqa tillar uchun alohida katalog (EN, RU, TR, AR, FR, IT, NL)"
+                : catalog === "cloned"
+                  ? "Rozilik bilan yuklangan shaxsiy klonlangan ovozlar (Navoiy GPU)"
+                  : "Navoiy TTS GPU — o‘zbekcha hissiyotli va klonlash katalogi"}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
+          <div className="flex flex-wrap bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
             {(
               [
+                ["gapiring_uz", "Gapiring (UZ)"],
                 ["navoiy_uz", "Navoiy (UZ)"],
                 ["kittentts", "KittenTTS 2"],
                 ["cloned", "Klonlangan"],

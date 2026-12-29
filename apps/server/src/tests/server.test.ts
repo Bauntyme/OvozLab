@@ -36,6 +36,11 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     expect(login.status).toBe(200);
     expect(login.body.ok).toBe(true);
 
+    const gpVoices = await agent.get("/api/v1/voices?catalog=gapiring_uz");
+    expect(gpVoices.status).toBe(200);
+    expect(gpVoices.body.voices.length).toBeGreaterThanOrEqual(10);
+    expect(gpVoices.body.voices.every((v: { provider: string }) => v.provider === "gapiring")).toBe(true);
+
     const voices = await agent.get("/api/v1/voices?gender=female&catalog=navoiy_uz");
     expect(voices.status).toBe(200);
     expect(voices.body.voices.length).toBeGreaterThanOrEqual(2);

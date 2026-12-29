@@ -1,8 +1,8 @@
 import type { EmotionKey, PronunciationRule } from "@ovozlab/uzbek-nlp";
 
-export type ProviderId = "auto" | "hf_space" | "kittentts" | "elevenlabs";
-export type ResolvedProviderId = "hf_space" | "kittentts" | "elevenlabs";
-export type VoiceCatalogId = "navoiy_uz" | "kittentts" | "elevenlabs";
+export type ProviderId = "auto" | "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
+export type ResolvedProviderId = "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
+export type VoiceCatalogId = "gapiring_uz" | "navoiy_uz" | "kittentts" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 
@@ -22,6 +22,11 @@ export interface VoiceInfo {
   previewUrl?: string;
   /** Klonlangan ovoz uchun reference audio yo'li/URL */
   referenceAudioUrl?: string;
+  /** Gapiring v2 role/manner/marks */
+  gapiringRole?: "narrator" | "operator" | "assistant" | "assistant_formal" | "emotional";
+  gapiringManner?: string;
+  gapiringSerious?: boolean;
+  gapiringPace?: "slow" | "fast";
 }
 
 export interface SynthesizeRequest {
@@ -80,6 +85,10 @@ export interface SynthesizeDialogueRequest {
 
 export interface ProviderConfig {
   defaultProvider: ProviderId;
+  gapiringEnabled?: boolean;
+  gapiringPython?: string;
+  gapiringModel?: "edge" | "large" | "nano";
+  gapiringScriptPath?: string;
   hfSpaceUrl?: string;
   hfToken?: string;
   hfSpaceApiSecret?: string;
