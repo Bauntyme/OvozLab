@@ -93,6 +93,14 @@ export interface AuditLogItem {
   createdAt: string;
 }
 
+export interface UserProfile {
+  id: string;
+  email?: string;
+  name: string;
+  picture?: string;
+  role: "admin" | "user";
+}
+
 export interface ProvidersResponse {
   providers: ProviderStatus[];
   audioTags: AudioTagItem[];

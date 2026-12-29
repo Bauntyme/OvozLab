@@ -28,6 +28,15 @@ export const appConfig = {
     .replace(/\/+$/, ""),
   adminUsername: (process.env.ADMIN_USERNAME || "admin").trim(),
   adminPassword: process.env.ADMIN_PASSWORD || (isProd ? "" : "ovozlab123"),
+  adminEmail: (process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
+  google: {
+    clientId: (process.env.GOOGLE_CLIENT_ID || "").trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || "").trim(),
+    allowedEmails: (process.env.GOOGLE_ALLOWED_EMAILS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  },
   sessionSecret,
   databaseUrl: process.env.DATABASE_URL?.trim() || "",
   storageDir: resolve(process.env.STORAGE_DIR || resolve(process.cwd(), "../../storage")),

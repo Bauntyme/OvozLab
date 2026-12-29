@@ -9,10 +9,11 @@ import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { StudioPage } from "./pages/StudioPage";
 import { VoicesPage } from "./pages/VoicesPage";
-import type { GenerationItem, ProvidersResponse, VoiceInfo } from "./types";
+import type { GenerationItem, ProvidersResponse, UserProfile, VoiceInfo } from "./types";
 
 export function App() {
   const [authState, setAuthState] = useState<"loading" | "in" | "out">("loading");
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [page, setPage] = useState<PageId>("studio");
   const [lang, setLang] = useState<Lang>("uz");
 
@@ -21,7 +22,8 @@ export function App() {
   const [latestAudio, setLatestAudio] = useState<GenerationItem | null>(null);
 
   const loadBootstrap = async () => {
-    const [vRes, pRes] = await Promise.all([api.voices(), api.providers()]);
+    const [meRes, vRes, pRes] = await Promise.all([api.me(), api.voices(), api.providers()]);
+    setUser(meRes.user);
     setVoices(vRes.voices);
     setMeta(pRes);
   };
@@ -29,9 +31,13 @@ export function App() {
   useEffect(() => {
     api
       .me()
-      .then(() => {
+      .then((res) => {
+        setUser(res.user);
         setAuthState("in");
-        return loadBootstrap();
+        return Promise.all([api.voices(), api.providers()]).then(([vRes, pRes]) => {
+          setVoices(vRes.voices);
+          setMeta(pRes);
+        });
       })
       .catch(() => setAuthState("out"));
   }, []);
@@ -61,9 +67,11 @@ export function App() {
         active={page}
         onChange={setPage}
         lang={lang}
+        user={user}
         onToggleLang={() => setLang((l) => (l === "uz" ? "en" : "uz"))}
         onLogout={async () => {
           await api.logout();
+          setUser(null);
           setAuthState("out");
         }}
       />

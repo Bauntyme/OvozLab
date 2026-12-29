@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import { appConfig } from "./config.js";
+import { registerGoogleAuthRoutes } from "./google-auth.js";
 import { registerMcpEndpoint } from "./mcp.js";
 import { registerOAuthRoutes } from "./oauth.js";
 import { registerApiRoutes } from "./routes.js";
@@ -29,6 +30,7 @@ export async function createApp() {
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
+  registerGoogleAuthRoutes(app, store);
   registerOAuthRoutes(app, store);
   registerApiRoutes(app, store, storage);
   registerMcpEndpoint(app, store, storage);

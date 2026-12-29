@@ -36,7 +36,18 @@ git push -u origin main
 
 ---
 
-## 3-qadam: Render.com ga joylashtirish
+## 3-qadam: Google bilan kirishni yoqish (bepul, hamma uchun!)
+
+1. https://console.cloud.google.com/apis/credentials sahifasiga kiring → yangi project yarating.
+2. **OAuth consent screen** → **External** tanlang (ilova nomi: `OvozLab`, emailingiz) → **Publish app** qiling (Testing rejimida faqat 100 ta qo‘shilgan email kira oladi, **In production** ga o‘tkazsangiz **hamma** kira oladi!).
+3. **Credentials → Create Credentials → OAuth client ID → Web application**:
+   - **Authorized JavaScript origins:** `https://ovozlab.onrender.com`
+   - **Authorized redirect URIs:** `https://ovozlab.onrender.com/api/auth/google/callback`
+4. Chiqqan **`GOOGLE_CLIENT_ID`** va **`GOOGLE_CLIENT_SECRET`** ni Render → Environment’ga qo‘ying! (`GOOGLE_ALLOWED_EMAILS` ni bo‘sh qoldirsangiz **har kim** o‘z Google akkaunti bilan kira oladi, va har bir user’ning audiolari, lug‘ati, API kalitlari **alohida** saqlanadi!)
+
+---
+
+## 4-qadam: Render.com ga joylashtirish
 
 1. https://dashboard.render.com ga kiring → **New → Blueprint** → GitHub repongizni tanlang (`render.yaml` avtomatik o‘qiladi!).
 2. Environment o‘zgaruvchilarni to‘ldiring:

@@ -17,8 +17,12 @@ import { resolveAuth, signAudioToken } from "./auth.js";
 import type { AudioStorage } from "./storage.js";
 import type { DataStore, GenerationRecord } from "./store.js";
 
-export async function getAllVoices(store: DataStore, baseUrl: string): Promise<VoiceInfo[]> {
-  const customRows = await store.listCustomVoices();
+export async function getAllVoices(
+  store: DataStore,
+  baseUrl: string,
+  userId?: string
+): Promise<VoiceInfo[]> {
+  const customRows = await store.listCustomVoices(userId);
   const customVoices: VoiceInfo[] = customRows.map((c) => ({
     id: c.id,
     provider: "hf_space",
@@ -56,6 +60,7 @@ export async function runAndPersistSynthesis(params: {
   store: DataStore;
   storage: AudioStorage;
   baseUrl: string;
+  userId: string;
   source: "web" | "mcp" | "api";
   actor: string;
   text: string;
@@ -83,8 +88,8 @@ export async function runAndPersistSynthesis(params: {
   pauseScale?: number;
 }) {
   const [voices, rules] = await Promise.all([
-    getAllVoices(params.store, params.baseUrl),
-    params.store.listRules(),
+    getAllVoices(params.store, params.baseUrl, params.userId),
+    params.store.listRules(params.userId),
   ]);
 
   const customRules = rules.map((r) => ({
@@ -114,13 +119,13 @@ export async function runAndPersistSynthesis(params: {
     voices
   );
 
-  // Cache tekshirish (R2/lokalda bir xil audio mavjud bo'lsa qayta yozmaymiz)
   const id = randomUUID();
   const storageKey = `audio/${id}.${res.format}`;
   const stored = await params.storage.put(storageKey, res.audioBuffer, res.mimeType);
 
   const record: GenerationRecord = {
     id,
+    userId: params.userId,
     rawText: params.text,
     normalizedText: res.normalizedText,
     voiceId: res.voiceId,
@@ -143,6 +148,7 @@ export async function runAndPersistSynthesis(params: {
   await params.store.saveGeneration(record);
   await params.store.addAuditLog({
     id: randomUUID(),
+    userId: params.userId,
     source: params.source,
     action: "synthesize_speech",
     detail: `${res.voiceName} (${res.providerUsed}) • ${res.charCount} belgi • ${Math.round(res.durationMs / 100) / 10}s`,
@@ -167,6 +173,7 @@ export function createOvozLabMcpServer(
   store: DataStore,
   storage: AudioStorage,
   baseUrl: string,
+  userId: string,
   actor: string
 ): McpServer {
   const server = new McpServer({
@@ -182,7 +189,7 @@ export function createOvozLabMcpServer(
       provider: z.enum(["hf_space", "edge_tts", "elevenlabs"]).optional(),
     },
     async ({ gender, provider }) => {
-      let voices = await getAllVoices(store, baseUrl);
+      let voices = await getAllVoices(store, baseUrl, userId);
       if (gender) voices = voices.filter((v) => v.gender === gender);
       if (provider) voices = voices.filter((v) => v.provider === provider);
       return {
@@ -217,7 +224,7 @@ export function createOvozLabMcpServer(
       scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
     },
     async ({ text, scriptMode }) => {
-      const rules = await store.listRules();
+      const rules = await store.listRules(userId);
       const plan = buildSpeechPlan(text, {
         scriptMode,
         customRules: rules.map((r) => ({
@@ -254,6 +261,7 @@ export function createOvozLabMcpServer(
         store,
         storage,
         baseUrl,
+        userId,
         source: "mcp",
         actor,
         ...args,
@@ -306,7 +314,10 @@ export function createOvozLabMcpServer(
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
     async ({ lines, format, speed }) => {
-      const [voices, rules] = await Promise.all([getAllVoices(store, baseUrl), store.listRules()]);
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, baseUrl, userId),
+        store.listRules(userId),
+      ]);
       const res = await synthesizeDialogue(
         {
           lines,
@@ -327,6 +338,7 @@ export function createOvozLabMcpServer(
       const stored = await storage.put(storageKey, res.audioBuffer, res.mimeType);
       const record: GenerationRecord = {
         id,
+        userId,
         rawText: lines.map((l) => `${l.speaker || l.voiceId}: ${l.text}`).join("\n"),
         normalizedText: res.normalizedText,
         voiceId: "dialogue",
@@ -348,6 +360,7 @@ export function createOvozLabMcpServer(
       await store.saveGeneration(record);
       await store.addAuditLog({
         id: randomUUID(),
+        userId,
         source: "mcp",
         action: "synthesize_dialogue",
         detail: `${lines.length} qator • ${Math.round(res.durationMs / 100) / 10}s`,
@@ -381,7 +394,7 @@ export function createOvozLabMcpServer(
     "Oxirgi yaratilgan o'zbekcha audiolar ro'yxatini qaytaradi.",
     { limit: z.number().int().min(1).max(50).optional().default(10) },
     async ({ limit }) => {
-      const items = await store.listGenerations(limit);
+      const items = await store.listGenerations(limit, undefined, userId);
       return {
         content: [
           {
@@ -410,7 +423,7 @@ export function createOvozLabMcpServer(
     { id: z.string().min(1) },
     async ({ id }) => {
       const rec = await store.getGeneration(id);
-      if (!rec) {
+      if (!rec || (rec.userId && rec.userId !== userId)) {
         return { content: [{ type: "text", text: "Audio topilmadi." }], isError: true };
       }
       return {
@@ -439,7 +452,9 @@ export function createOvozLabMcpServer(
     },
     async ({ action, pattern, replacement, id }) => {
       if (action === "list") {
-        return { content: [{ type: "text", text: JSON.stringify(await store.listRules(), null, 2) }] };
+        return {
+          content: [{ type: "text", text: JSON.stringify(await store.listRules(userId), null, 2) }],
+        };
       }
       if (action === "add") {
         if (!pattern || !replacement) {
@@ -447,6 +462,7 @@ export function createOvozLabMcpServer(
         }
         const rec = {
           id: randomUUID(),
+          userId,
           pattern,
           replacement,
           isRegex: false,
@@ -457,7 +473,7 @@ export function createOvozLabMcpServer(
         return { content: [{ type: "text", text: JSON.stringify(rec, null, 2) }] };
       }
       if (!id) return { content: [{ type: "text", text: "id kerak." }], isError: true };
-      const ok = await store.deleteRule(id);
+      const ok = await store.deleteRule(id, userId);
       return { content: [{ type: "text", text: ok ? "O'chirildi." : "Topilmadi." }] };
     }
   );
@@ -487,14 +503,14 @@ export function createOvozLabMcpServer(
   );
 
   server.resource("voices-catalog", "voices://catalog", async (uri) => {
-    const voices = await getAllVoices(store, baseUrl);
+    const voices = await getAllVoices(store, baseUrl, userId);
     return {
       contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(voices, null, 2) }],
     };
   });
 
   server.resource("uzbek-dictionary", "dictionary://uzbek", async (uri) => {
-    const rules = await store.listRules();
+    const rules = await store.listRules(userId);
     return {
       contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(rules, null, 2) }],
     };
@@ -547,7 +563,7 @@ export function registerMcpEndpoint(app: Express, store: DataStore, storage: Aud
     }
 
     try {
-      const server = createOvozLabMcpServer(store, storage, baseUrl, auth.actor);
+      const server = createOvozLabMcpServer(store, storage, baseUrl, auth.userId, auth.actor);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
       });

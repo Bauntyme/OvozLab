@@ -5,14 +5,18 @@ import { z } from "zod";
 import { AVAILABLE_AUDIO_TAGS, buildSpeechPlan } from "@ovozlab/uzbek-nlp";
 import { getProviderStatuses, synthesizeDialogue } from "@ovozlab/tts-core";
 import {
+  ADMIN_USER_ID,
   SESSION_COOKIE_NAME,
   checkLoginRateLimit,
   createSessionToken,
   generateApiKey,
-  requireAdminSession,
+  isGoogleAuthEnabled,
+  isPasswordAuthEnabled,
   requireAuth,
+  requireSession,
   verifyAdminPassword,
   verifyAudioToken,
+  verifySessionToken,
   type AuthContext,
 } from "./auth.js";
 import { appConfig } from "./config.js";
@@ -38,8 +42,12 @@ function getBaseUrl(req: Request): string {
   return `${proto}://${req.headers.host || `localhost:${appConfig.port}`}`;
 }
 
+function getAuth(req: Request): AuthContext {
+  return (req as Request & { auth: AuthContext }).auth;
+}
+
 export function registerApiRoutes(app: Express, store: DataStore, storage: AudioStorage): void {
-  // === Health Check (Render + UptimeRobot) ===
+  // === Health Check ===
   app.get("/health", (_req: Request, res: Response) => {
     res.json({
       ok: true,
@@ -47,18 +55,31 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       time: new Date().toISOString(),
       database: store.mode,
       storage: storage.mode,
+      googleAuthEnabled: isGoogleAuthEnabled(),
       hfSpaceConfigured: Boolean(appConfig.provider.hfSpaceUrl),
       elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
     });
   });
 
-  // === OpenAPI 3.1 (Custom GPT Actions) ===
+  // === OpenAPI 3.1 ===
   app.get("/openapi.json", (req: Request, res: Response) => {
     res.json(buildOpenApiSpec(getBaseUrl(req)));
   });
 
-  // === Auth ===
+  // === Auth discovery (public) ===
+  app.get("/api/auth/providers", (_req: Request, res: Response) => {
+    res.json({
+      googleEnabled: isGoogleAuthEnabled(),
+      passwordEnabled: isPasswordAuthEnabled(),
+    });
+  });
+
+  // === Admin Password Login (fallback / local dev) ===
   app.post("/api/auth/login", (req: Request, res: Response) => {
+    if (!isPasswordAuthEnabled()) {
+      res.status(403).json({ error: "Parol bilan kirish o‘chirilgan. Google bilan kiring." });
+      return;
+    }
     const ip = req.ip || req.socket.remoteAddress || "unknown";
     if (!checkLoginRateLimit(ip)) {
       res.status(429).json({ error: "Juda ko‘p urinish. 10 daqiqadan keyin qayta urinib ko‘ring." });
@@ -70,7 +91,12 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       res.status(401).json({ error: "Parol noto‘g‘ri." });
       return;
     }
-    const token = createSessionToken(appConfig.adminUsername);
+    const token = createSessionToken({
+      userId: ADMIN_USER_ID,
+      username: appConfig.adminUsername,
+      name: "Admin",
+      role: "admin",
+    });
     res.cookie(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
@@ -78,7 +104,15 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       maxAge: 1000 * 60 * 60 * 24 * 14,
       path: "/",
     });
-    res.json({ ok: true, username: appConfig.adminUsername });
+    res.json({
+      ok: true,
+      user: {
+        id: ADMIN_USER_ID,
+        name: "Admin",
+        username: appConfig.adminUsername,
+        role: "admin",
+      },
+    });
   });
 
   app.post("/api/auth/logout", (_req: Request, res: Response) => {
@@ -87,20 +121,26 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.get("/api/auth/me", (req: Request, res: Response) => {
-    const authCookie = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    if (!authCookie) {
+    const session = verifySessionToken(req.cookies?.[SESSION_COOKIE_NAME] as string | undefined);
+    if (!session) {
       res.status(401).json({ authenticated: false });
       return;
     }
-    // requireAuth o'rniga to'g'ridan-to'g'ri session check qilamiz
-    requireAdminSession()(req, res, () => {
-      const auth = (req as Request & { auth?: AuthContext }).auth;
-      res.json({ authenticated: true, actor: auth?.actor });
+    res.json({
+      authenticated: true,
+      user: {
+        id: session.userId,
+        email: session.email,
+        name: session.name || session.username,
+        picture: session.picture,
+        role: session.role,
+      },
     });
   });
 
   // === Protected REST API ===
   const authMw = requireAuth(store);
+  const sessMw = requireSession();
 
   app.get("/api/v1/providers", authMw, (req: Request, res: Response) => {
     res.json({
@@ -115,7 +155,8 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.get("/api/v1/voices", authMw, async (req: Request, res: Response) => {
-    let voices = await getAllVoices(store, getBaseUrl(req));
+    const auth = getAuth(req);
+    let voices = await getAllVoices(store, getBaseUrl(req), auth.userId);
     const gender = req.query.gender as string | undefined;
     if (gender === "female" || gender === "male") {
       voices = voices.filter((v) => v.gender === gender);
@@ -123,10 +164,9 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.json({ voices });
   });
 
-  // Ovoz klonlash (faqat rozilik bilan, HF ZeroGPU reference sifatida saqlanadi)
   app.post(
     "/api/v1/voices/clone",
-    requireAdminSession(),
+    sessMw,
     upload.single("audio"),
     async (req: Request, res: Response) => {
       if (!req.file) {
@@ -145,19 +185,25 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         return;
       }
 
+      const auth = getAuth(req);
       const id = `clone-${randomUUID().slice(0, 8)}`;
-      const ext = (req.file.originalname.split(".").pop() || "wav").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const ext = (req.file.originalname.split(".").pop() || "wav")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
       const storageKey = `refs/${id}.${ext || "wav"}`;
       await storage.put(storageKey, req.file.buffer, req.file.mimetype || "audio/wav");
 
       const now = new Date().toISOString();
       await store.saveCustomVoice({
         id,
+        userId: auth.userId,
         name,
         gender,
         ageLabelUz: gender === "female" ? "Klonlangan (Qiz/Ayol)" : "Klonlangan (Yigit/Erkak)",
         styleLabelUz: "Maxsus klon (HF GPU)",
-        descriptionUz: String(req.body.description || "Foydalanuvchi roziligi bilan yuklangan ovoz namunasi.").slice(0, 200),
+        descriptionUz: String(
+          req.body.description || "Foydalanuvchi roziligi bilan yuklangan ovoz namunasi."
+        ).slice(0, 200),
         referenceStorageKey: storageKey,
         consentConfirmed: true,
         consentAt: now,
@@ -168,9 +214,11 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     }
   );
 
-  app.delete("/api/v1/voices/:id", requireAdminSession(), async (req: Request, res: Response) => {
+  app.delete("/api/v1/voices/:id", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
     const id = String(req.params.id);
-    const removed = await store.deleteCustomVoice(id);
+    const scopeUser = auth.role === "admin" ? undefined : auth.userId;
+    const removed = await store.deleteCustomVoice(id, scopeUser);
     if (!removed) {
       res.status(404).json({ error: "Ovoz topilmadi." });
       return;
@@ -190,7 +238,8 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
       return;
     }
-    const rules = await store.listRules();
+    const auth = getAuth(req);
+    const rules = await store.listRules(auth.userId);
     const plan = buildSpeechPlan(parsed.data.text, {
       scriptMode: parsed.data.scriptMode,
       pauseScale: parsed.data.pauseScale,
@@ -228,14 +277,15 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       return;
     }
 
-    const auth = (req as Request & { auth?: AuthContext }).auth;
+    const auth = getAuth(req);
     try {
       const out = await runAndPersistSynthesis({
         store,
         storage,
         baseUrl: getBaseUrl(req),
-        source: auth?.kind === "session" ? "web" : "api",
-        actor: auth?.actor || "api",
+        userId: auth.userId,
+        source: auth.kind === "session" ? "web" : "api",
+        actor: auth.actor,
         ...parsed.data,
       });
       res.json({
@@ -278,9 +328,12 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       return;
     }
 
-    const auth = (req as Request & { auth?: AuthContext }).auth;
+    const auth = getAuth(req);
     try {
-      const [voices, rules] = await Promise.all([getAllVoices(store, getBaseUrl(req)), store.listRules()]);
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, getBaseUrl(req), auth.userId),
+        store.listRules(auth.userId),
+      ]);
       const result = await synthesizeDialogue(
         {
           ...parsed.data,
@@ -299,6 +352,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       const stored = await storage.put(storageKey, result.audioBuffer, result.mimeType);
       const record: GenerationRecord = {
         id,
+        userId: auth.userId,
         rawText: parsed.data.lines.map((l) => `${l.speaker || l.voiceId}: ${l.text}`).join("\n"),
         normalizedText: result.normalizedText,
         voiceId: "dialogue",
@@ -313,17 +367,18 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         cacheKey: result.cacheKey,
         storageKey,
         publicUrl: stored.publicUrl,
-        source: auth?.kind === "session" ? "web" : "api",
+        source: auth.kind === "session" ? "web" : "api",
         fallbackUsed: result.fallbackUsed,
         createdAt: new Date().toISOString(),
       };
       await store.saveGeneration(record);
       await store.addAuditLog({
         id: randomUUID(),
+        userId: auth.userId,
         source: record.source,
         action: "synthesize_dialogue",
         detail: `${parsed.data.lines.length} qator • ${Math.round(record.durationMs / 100) / 10}s`,
-        actor: auth?.actor || "api",
+        actor: auth.actor,
         createdAt: record.createdAt,
       });
       res.json({
@@ -336,17 +391,20 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.get("/api/v1/history", authMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50)));
     const search = typeof req.query.search === "string" ? req.query.search : undefined;
     const baseUrl = getBaseUrl(req);
-    const items = await store.listGenerations(limit, search);
+    const items = await store.listGenerations(limit, search, auth.userId);
     res.json({
       items: items.map((r) => ({ ...r, audioUrl: buildAudioPublicUrl(baseUrl, r) })),
     });
   });
 
-  app.delete("/api/v1/history/:id", requireAdminSession(), async (req: Request, res: Response) => {
-    const removed = await store.deleteGeneration(String(req.params.id));
+  app.delete("/api/v1/history/:id", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
+    const scopeUser = auth.role === "admin" ? undefined : auth.userId;
+    const removed = await store.deleteGeneration(String(req.params.id), scopeUser);
     if (!removed) {
       res.status(404).json({ error: "Topilmadi." });
       return;
@@ -355,9 +413,10 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.json({ ok: true });
   });
 
-  // === Dictionary ===
-  app.get("/api/v1/dictionary", authMw, async (_req: Request, res: Response) => {
-    res.json({ rules: await store.listRules() });
+  // === Dictionary (per user) ===
+  app.get("/api/v1/dictionary", authMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
+    res.json({ rules: await store.listRules(auth.userId) });
   });
 
   app.post("/api/v1/dictionary", authMw, async (req: Request, res: Response) => {
@@ -372,13 +431,20 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       res.status(400).json({ error: "pattern va replacement kiriting." });
       return;
     }
-    const rec = { id: randomUUID(), ...parsed.data, createdAt: new Date().toISOString() };
+    const auth = getAuth(req);
+    const rec = {
+      id: randomUUID(),
+      userId: auth.userId,
+      ...parsed.data,
+      createdAt: new Date().toISOString(),
+    };
     await store.saveRule(rec);
     res.status(201).json(rec);
   });
 
   app.delete("/api/v1/dictionary/:id", authMw, async (req: Request, res: Response) => {
-    const ok = await store.deleteRule(String(req.params.id));
+    const auth = getAuth(req);
+    const ok = await store.deleteRule(String(req.params.id), auth.userId);
     if (!ok) {
       res.status(404).json({ error: "Topilmadi." });
       return;
@@ -386,19 +452,22 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.json({ ok: true });
   });
 
-  // === API Keys & Audit (Admin Session Only) ===
-  app.get("/api/v1/keys", requireAdminSession(), async (_req: Request, res: Response) => {
-    const keys = await store.listApiKeys();
+  // === API Keys & Audit (har bir foydalanuvchi o'zinikini boshqaradi!) ===
+  app.get("/api/v1/keys", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
+    const keys = await store.listApiKeys(auth.userId);
     res.json({
       keys: keys.map(({ keyHash: _hash, ...safe }) => safe),
     });
   });
 
-  app.post("/api/v1/keys", requireAdminSession(), async (req: Request, res: Response) => {
+  app.post("/api/v1/keys", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
     const name = String(req.body?.name || "ChatGPT / API").trim().slice(0, 60);
     const created = generateApiKey();
     const rec = {
       id: randomUUID(),
+      userId: auth.userId,
       name,
       prefix: created.prefix,
       keyHash: created.hash,
@@ -408,24 +477,29 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.status(201).json({ id: rec.id, name: rec.name, prefix: rec.prefix, apiKey: created.raw });
   });
 
-  app.delete("/api/v1/keys/:id", requireAdminSession(), async (req: Request, res: Response) => {
-    const ok = await store.deleteApiKey(String(req.params.id));
+  app.delete("/api/v1/keys/:id", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
+    const ok = await store.deleteApiKey(String(req.params.id), auth.userId);
     res.status(ok ? 200 : 404).json({ ok });
   });
 
-  app.get("/api/v1/audit", requireAdminSession(), async (_req: Request, res: Response) => {
-    res.json({ logs: await store.listAuditLogs(60) });
+  app.get("/api/v1/audit", sessMw, async (req: Request, res: Response) => {
+    const auth = getAuth(req);
+    const scopeUser = auth.role === "admin" ? undefined : auth.userId;
+    res.json({ logs: await store.listAuditLogs(60, scopeUser) });
   });
 
-  // === Signed Audio Streaming (HTTP Range qo'llab-quvvatlanadi) ===
+  // === Signed Audio Streaming ===
   app.get("/api/audio/:id", async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const token = typeof req.query.token === "string" ? req.query.token : undefined;
     const validSigned = verifyAudioToken(id, token);
     if (!validSigned) {
       const auth = await new Promise<boolean>((resolve) => {
-        requireAuth(store)(req, { status: () => ({ json: () => resolve(false) }) } as unknown as Response, () =>
-          resolve(true)
+        requireAuth(store)(
+          req,
+          { status: () => ({ json: () => resolve(false) }) } as unknown as Response,
+          () => resolve(true)
         );
       });
       if (!auth) {
@@ -476,7 +550,6 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.end(buffer);
   });
 
-  // Reference audio endpoint (HF ZeroGPU Space klonlangan ovozni yuklab olishi uchun)
   app.get("/api/voice-ref/:id", async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const token = typeof req.query.token === "string" ? req.query.token : undefined;

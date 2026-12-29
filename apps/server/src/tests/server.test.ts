@@ -107,4 +107,50 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
       .send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(mcpWithOAuth.status).toBe(200);
   });
+
+  it("isolates dictionary rules and API keys per Google user", async () => {
+    const { store, app } = await createApp();
+
+    const u1 = await store.upsertGoogleUser({
+      id: "usr_one",
+      googleSub: "sub_1",
+      email: "one@example.com",
+      name: "Birinchi",
+      defaultRole: "admin",
+    });
+    const u2 = await store.upsertGoogleUser({
+      id: "usr_two",
+      googleSub: "sub_2",
+      email: "two@example.com",
+      name: "Ikkinchi",
+      defaultRole: "user",
+    });
+
+    await store.saveRule({
+      id: "rule_u1",
+      userId: u1.id,
+      pattern: "Ovoz1",
+      replacement: "Ovoz Bir",
+      isRegex: false,
+      caseSensitive: false,
+      createdAt: new Date().toISOString(),
+    });
+    await store.saveRule({
+      id: "rule_u2",
+      userId: u2.id,
+      pattern: "Ovoz2",
+      replacement: "Ovoz Ikki",
+      isRegex: false,
+      caseSensitive: false,
+      createdAt: new Date().toISOString(),
+    });
+
+    expect((await store.listRules(u1.id)).map((r) => r.id)).toEqual(["rule_u1"]);
+    expect((await store.listRules(u2.id)).map((r) => r.id)).toEqual(["rule_u2"]);
+
+    const providersRes = await request(app).get("/api/auth/providers");
+    expect(providersRes.status).toBe(200);
+    expect(typeof providersRes.body.googleEnabled).toBe("boolean");
+    expect(typeof providersRes.body.passwordEnabled).toBe("boolean");
+  });
 });

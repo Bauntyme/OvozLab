@@ -5,8 +5,20 @@ import type { AudioFormat, ResolvedProviderId, VoiceGender } from "@ovozlab/tts-
 
 const { Pool } = pg;
 
+export interface UserRecord {
+  id: string;
+  googleSub: string;
+  email: string;
+  name: string;
+  picture?: string;
+  role: "admin" | "user";
+  createdAt: string;
+  lastLoginAt: string;
+}
+
 export interface GenerationRecord {
   id: string;
+  userId?: string;
   rawText: string;
   normalizedText: string;
   voiceId: string;
@@ -28,6 +40,7 @@ export interface GenerationRecord {
 
 export interface CustomVoiceRecord {
   id: string;
+  userId?: string;
   name: string;
   gender: VoiceGender;
   ageLabelUz: string;
@@ -41,6 +54,7 @@ export interface CustomVoiceRecord {
 
 export interface PronunciationRuleRecord {
   id: string;
+  userId?: string;
   pattern: string;
   replacement: string;
   isRegex: boolean;
@@ -50,6 +64,7 @@ export interface PronunciationRuleRecord {
 
 export interface ApiKeyRecord {
   id: string;
+  userId?: string;
   name: string;
   prefix: string;
   keyHash: string;
@@ -66,6 +81,7 @@ export interface OAuthClientRecord {
 
 export interface OAuthCodeRecord {
   codeHash: string;
+  userId?: string;
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
@@ -77,6 +93,7 @@ export interface OAuthCodeRecord {
 
 export interface OAuthTokenRecord {
   tokenHash: string;
+  userId?: string;
   refreshTokenHash?: string;
   clientId: string;
   scope: string;
@@ -86,6 +103,7 @@ export interface OAuthTokenRecord {
 
 export interface AuditLogRecord {
   id: string;
+  userId?: string;
   source: "web" | "mcp" | "api" | "oauth";
   action: string;
   detail: string;
@@ -94,6 +112,7 @@ export interface AuditLogRecord {
 }
 
 interface JsonDbShape {
+  users: UserRecord[];
   generations: GenerationRecord[];
   customVoices: CustomVoiceRecord[];
   pronunciationRules: PronunciationRuleRecord[];
@@ -105,6 +124,7 @@ interface JsonDbShape {
 }
 
 const EMPTY_DB: JsonDbShape = {
+  users: [],
   generations: [],
   customVoices: [],
   pronunciationRules: [],
@@ -118,27 +138,39 @@ const EMPTY_DB: JsonDbShape = {
 export interface DataStore {
   mode: "postgres" | "json";
   init(): Promise<void>;
-  listGenerations(limit?: number, search?: string): Promise<GenerationRecord[]>;
+
+  upsertGoogleUser(input: {
+    id: string;
+    googleSub: string;
+    email: string;
+    name: string;
+    picture?: string;
+    defaultRole: "admin" | "user";
+  }): Promise<UserRecord>;
+  getUserById(id: string): Promise<UserRecord | null>;
+  countUsers(): Promise<number>;
+
+  listGenerations(limit?: number, search?: string, userId?: string): Promise<GenerationRecord[]>;
   getGeneration(id: string): Promise<GenerationRecord | null>;
   findGenerationByCacheKey(cacheKey: string): Promise<GenerationRecord | null>;
   saveGeneration(rec: GenerationRecord): Promise<void>;
-  deleteGeneration(id: string): Promise<GenerationRecord | null>;
+  deleteGeneration(id: string, userId?: string): Promise<GenerationRecord | null>;
   listExpiredGenerations(cutoffIso: string): Promise<GenerationRecord[]>;
 
-  listCustomVoices(): Promise<CustomVoiceRecord[]>;
+  listCustomVoices(userId?: string): Promise<CustomVoiceRecord[]>;
   getCustomVoice(id: string): Promise<CustomVoiceRecord | null>;
   saveCustomVoice(rec: CustomVoiceRecord): Promise<void>;
-  deleteCustomVoice(id: string): Promise<CustomVoiceRecord | null>;
+  deleteCustomVoice(id: string, userId?: string): Promise<CustomVoiceRecord | null>;
 
-  listRules(): Promise<PronunciationRuleRecord[]>;
+  listRules(userId?: string): Promise<PronunciationRuleRecord[]>;
   saveRule(rec: PronunciationRuleRecord): Promise<void>;
-  deleteRule(id: string): Promise<boolean>;
+  deleteRule(id: string, userId?: string): Promise<boolean>;
 
-  listApiKeys(): Promise<ApiKeyRecord[]>;
+  listApiKeys(userId?: string): Promise<ApiKeyRecord[]>;
   findApiKeyByHash(hash: string): Promise<ApiKeyRecord | null>;
   saveApiKey(rec: ApiKeyRecord): Promise<void>;
   touchApiKey(id: string): Promise<void>;
-  deleteApiKey(id: string): Promise<boolean>;
+  deleteApiKey(id: string, userId?: string): Promise<boolean>;
 
   saveOAuthClient(rec: OAuthClientRecord): Promise<void>;
   getOAuthClient(clientId: string): Promise<OAuthClientRecord | null>;
@@ -150,7 +182,12 @@ export interface DataStore {
   deleteOAuthTokenByHash(tokenHash: string): Promise<void>;
 
   addAuditLog(rec: AuditLogRecord): Promise<void>;
-  listAuditLogs(limit?: number): Promise<AuditLogRecord[]>;
+  listAuditLogs(limit?: number, userId?: string): Promise<AuditLogRecord[]>;
+}
+
+function owns(recordUserId: string | undefined, requestUserId: string | undefined): boolean {
+  if (!requestUserId) return true; // admin / unscoped
+  return recordUserId === requestUserId;
 }
 
 function createJsonStore(filePath: string): DataStore {
@@ -175,6 +212,7 @@ function createJsonStore(filePath: string): DataStore {
         const raw = await readFile(filePath, "utf8");
         const parsed = JSON.parse(raw) as Partial<JsonDbShape>;
         state = {
+          users: parsed.users ?? [],
           generations: parsed.generations ?? [],
           customVoices: parsed.customVoices ?? [],
           pronunciationRules: parsed.pronunciationRules ?? [],
@@ -188,8 +226,41 @@ function createJsonStore(filePath: string): DataStore {
         await persist();
       }
     },
-    async listGenerations(limit = 50, search) {
-      let rows = [...state.generations];
+
+    async upsertGoogleUser(input) {
+      const now = new Date().toISOString();
+      const existing = state.users.find((u) => u.googleSub === input.googleSub);
+      if (existing) {
+        existing.email = input.email;
+        existing.name = input.name;
+        existing.picture = input.picture;
+        existing.lastLoginAt = now;
+        await persist();
+        return existing;
+      }
+      const rec: UserRecord = {
+        id: input.id,
+        googleSub: input.googleSub,
+        email: input.email,
+        name: input.name,
+        picture: input.picture,
+        role: input.defaultRole,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      state.users.push(rec);
+      await persist();
+      return rec;
+    },
+    async getUserById(id) {
+      return state.users.find((u) => u.id === id) ?? null;
+    },
+    async countUsers() {
+      return state.users.length;
+    },
+
+    async listGenerations(limit = 50, search, userId) {
+      let rows = state.generations.filter((r) => owns(r.userId, userId));
       if (search?.trim()) {
         const q = search.toLowerCase();
         rows = rows.filter(
@@ -213,11 +284,11 @@ function createJsonStore(filePath: string): DataStore {
     },
     async saveGeneration(rec) {
       state.generations.unshift(rec);
-      state.generations = state.generations.slice(0, 500);
+      state.generations = state.generations.slice(0, 1000);
       await persist();
     },
-    async deleteGeneration(id) {
-      const idx = state.generations.findIndex((r) => r.id === id);
+    async deleteGeneration(id, userId) {
+      const idx = state.generations.findIndex((r) => r.id === id && owns(r.userId, userId));
       if (idx === -1) return null;
       const [removed] = state.generations.splice(idx, 1);
       await persist();
@@ -227,8 +298,10 @@ function createJsonStore(filePath: string): DataStore {
       return state.generations.filter((r) => r.createdAt < cutoffIso);
     },
 
-    async listCustomVoices() {
-      return [...state.customVoices].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    async listCustomVoices(userId) {
+      return state.customVoices
+        .filter((v) => owns(v.userId, userId))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async getCustomVoice(id) {
       return state.customVoices.find((v) => v.id === id) ?? null;
@@ -237,31 +310,37 @@ function createJsonStore(filePath: string): DataStore {
       state.customVoices.unshift(rec);
       await persist();
     },
-    async deleteCustomVoice(id) {
-      const idx = state.customVoices.findIndex((v) => v.id === id);
+    async deleteCustomVoice(id, userId) {
+      const idx = state.customVoices.findIndex((v) => v.id === id && owns(v.userId, userId));
       if (idx === -1) return null;
       const [removed] = state.customVoices.splice(idx, 1);
       await persist();
       return removed;
     },
 
-    async listRules() {
-      return [...state.pronunciationRules].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    async listRules(userId) {
+      return state.pronunciationRules
+        .filter((r) => owns(r.userId, userId))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async saveRule(rec) {
       state.pronunciationRules.unshift(rec);
       await persist();
     },
-    async deleteRule(id) {
+    async deleteRule(id, userId) {
       const before = state.pronunciationRules.length;
-      state.pronunciationRules = state.pronunciationRules.filter((r) => r.id !== id);
+      state.pronunciationRules = state.pronunciationRules.filter(
+        (r) => !(r.id === id && owns(r.userId, userId))
+      );
       if (state.pronunciationRules.length === before) return false;
       await persist();
       return true;
     },
 
-    async listApiKeys() {
-      return [...state.apiKeys].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    async listApiKeys(userId) {
+      return state.apiKeys
+        .filter((k) => owns(k.userId, userId))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async findApiKeyByHash(hash) {
       return state.apiKeys.find((k) => k.keyHash === hash) ?? null;
@@ -277,9 +356,9 @@ function createJsonStore(filePath: string): DataStore {
         await persist();
       }
     },
-    async deleteApiKey(id) {
+    async deleteApiKey(id, userId) {
       const before = state.apiKeys.length;
-      state.apiKeys = state.apiKeys.filter((k) => k.id !== id);
+      state.apiKeys = state.apiKeys.filter((k) => !(k.id === id && owns(k.userId, userId)));
       if (state.apiKeys.length === before) return false;
       await persist();
       return true;
@@ -322,11 +401,11 @@ function createJsonStore(filePath: string): DataStore {
 
     async addAuditLog(rec) {
       state.auditLogs.unshift(rec);
-      state.auditLogs = state.auditLogs.slice(0, 300);
+      state.auditLogs = state.auditLogs.slice(0, 500);
       await persist();
     },
-    async listAuditLogs(limit = 50) {
-      return state.auditLogs.slice(0, limit);
+    async listAuditLogs(limit = 50, userId) {
+      return state.auditLogs.filter((l) => owns(l.userId, userId)).slice(0, limit);
     },
   };
 }
@@ -334,14 +413,27 @@ function createJsonStore(filePath: string): DataStore {
 function createPostgresStore(databaseUrl: string): DataStore {
   const pool = new Pool({
     connectionString: databaseUrl,
-    ssl: databaseUrl.includes("localhost") || databaseUrl.includes("127.0.0.1")
-      ? false
-      : { rejectUnauthorized: false },
+    ssl:
+      databaseUrl.includes("localhost") || databaseUrl.includes("127.0.0.1")
+        ? false
+        : { rejectUnauthorized: false },
     max: 6,
+  });
+
+  const mapUser = (r: Record<string, unknown>): UserRecord => ({
+    id: String(r.id),
+    googleSub: String(r.google_sub),
+    email: String(r.email),
+    name: String(r.name),
+    picture: r.picture ? String(r.picture) : undefined,
+    role: r.role === "admin" ? "admin" : "user",
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    lastLoginAt: new Date(String(r.last_login_at)).toISOString(),
   });
 
   const mapGen = (r: Record<string, unknown>): GenerationRecord => ({
     id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : undefined,
     rawText: String(r.raw_text),
     normalizedText: String(r.normalized_text),
     voiceId: String(r.voice_id),
@@ -365,8 +457,19 @@ function createPostgresStore(databaseUrl: string): DataStore {
     mode: "postgres",
     async init() {
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          google_sub TEXT UNIQUE NOT NULL,
+          email TEXT NOT NULL,
+          name TEXT NOT NULL,
+          picture TEXT,
+          role TEXT NOT NULL DEFAULT 'user',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
         CREATE TABLE IF NOT EXISTS generations (
           id TEXT PRIMARY KEY,
+          user_id TEXT,
           raw_text TEXT NOT NULL,
           normalized_text TEXT NOT NULL,
           voice_id TEXT NOT NULL,
@@ -388,6 +491,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
         CREATE INDEX IF NOT EXISTS idx_generations_cache_key ON generations(cache_key);
         CREATE TABLE IF NOT EXISTS custom_voices (
           id TEXT PRIMARY KEY,
+          user_id TEXT,
           name TEXT NOT NULL,
           gender TEXT NOT NULL,
           age_label_uz TEXT NOT NULL,
@@ -400,6 +504,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
         );
         CREATE TABLE IF NOT EXISTS pronunciation_rules (
           id TEXT PRIMARY KEY,
+          user_id TEXT,
           pattern TEXT NOT NULL,
           replacement TEXT NOT NULL,
           is_regex BOOLEAN NOT NULL DEFAULT FALSE,
@@ -408,6 +513,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
         );
         CREATE TABLE IF NOT EXISTS api_keys (
           id TEXT PRIMARY KEY,
+          user_id TEXT,
           name TEXT NOT NULL,
           prefix TEXT NOT NULL,
           key_hash TEXT UNIQUE NOT NULL,
@@ -422,6 +528,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
         );
         CREATE TABLE IF NOT EXISTS oauth_codes (
           code_hash TEXT PRIMARY KEY,
+          user_id TEXT,
           client_id TEXT NOT NULL,
           redirect_uri TEXT NOT NULL,
           code_challenge TEXT NOT NULL,
@@ -432,6 +539,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
         );
         CREATE TABLE IF NOT EXISTS oauth_tokens (
           token_hash TEXT PRIMARY KEY,
+          user_id TEXT,
           refresh_token_hash TEXT,
           client_id TEXT NOT NULL,
           scope TEXT NOT NULL,
@@ -440,24 +548,71 @@ function createPostgresStore(databaseUrl: string): DataStore {
         );
         CREATE TABLE IF NOT EXISTS audit_logs (
           id TEXT PRIMARY KEY,
+          user_id TEXT,
           source TEXT NOT NULL,
           action TEXT NOT NULL,
           detail TEXT NOT NULL,
           actor TEXT NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        -- Idempotent migration for existing tables created before multi-user Google Auth
+        ALTER TABLE generations ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE custom_voices ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE pronunciation_rules ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE oauth_codes ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS user_id TEXT;
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS user_id TEXT;
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_generations_user_id ON generations(user_id);
+        CREATE INDEX IF NOT EXISTS idx_api_keys_user_id ON api_keys(user_id);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
       `);
     },
-    async listGenerations(limit = 50, search) {
-      if (search?.trim()) {
-        const q = `%${search.trim()}%`;
-        const { rows } = await pool.query(
-          `SELECT * FROM generations WHERE raw_text ILIKE $1 OR voice_name ILIKE $1 OR provider_used ILIKE $1 ORDER BY created_at DESC LIMIT $2`,
-          [q, limit]
-        );
-        return rows.map(mapGen);
+
+    async upsertGoogleUser(input) {
+      const { rows } = await pool.query(
+        `INSERT INTO users (id, google_sub, email, name, picture, role, created_at, last_login_at)
+         VALUES ($1,$2,$3,$4,$5,$6,NOW(),NOW())
+         ON CONFLICT (google_sub) DO UPDATE
+           SET email = EXCLUDED.email,
+               name = EXCLUDED.name,
+               picture = EXCLUDED.picture,
+               last_login_at = NOW()
+         RETURNING *`,
+        [input.id, input.googleSub, input.email, input.name, input.picture ?? null, input.defaultRole]
+      );
+      return mapUser(rows[0]);
+    },
+    async getUserById(id) {
+      const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1`, [id]);
+      return rows[0] ? mapUser(rows[0]) : null;
+    },
+    async countUsers() {
+      const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM users`);
+      return Number(rows[0]?.n ?? 0);
+    },
+
+    async listGenerations(limit = 50, search, userId) {
+      const clauses: string[] = [];
+      const params: unknown[] = [];
+      if (userId) {
+        params.push(userId);
+        clauses.push(`user_id = $${params.length}`);
       }
-      const { rows } = await pool.query(`SELECT * FROM generations ORDER BY created_at DESC LIMIT $1`, [limit]);
+      if (search?.trim()) {
+        params.push(`%${search.trim()}%`);
+        clauses.push(
+          `(raw_text ILIKE $${params.length} OR voice_name ILIKE $${params.length} OR provider_used ILIKE $${params.length})`
+        );
+      }
+      params.push(limit);
+      const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+      const { rows } = await pool.query(
+        `SELECT * FROM generations ${where} ORDER BY created_at DESC LIMIT $${params.length}`,
+        params
+      );
       return rows.map(mapGen);
     },
     async getGeneration(id) {
@@ -473,10 +628,11 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveGeneration(r) {
       await pool.query(
-        `INSERT INTO generations (id, raw_text, normalized_text, voice_id, voice_name, provider_used, model_used, format, mime_type, duration_ms, char_count, chunk_count, cache_key, storage_key, public_url, source, fallback_used, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        `INSERT INTO generations (id, user_id, raw_text, normalized_text, voice_id, voice_name, provider_used, model_used, format, mime_type, duration_ms, char_count, chunk_count, cache_key, storage_key, public_url, source, fallback_used, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [
           r.id,
+          r.userId ?? null,
           r.rawText,
           r.normalizedText,
           r.voiceId,
@@ -497,19 +653,31 @@ function createPostgresStore(databaseUrl: string): DataStore {
         ]
       );
     },
-    async deleteGeneration(id) {
-      const { rows } = await pool.query(`DELETE FROM generations WHERE id = $1 RETURNING *`, [id]);
+    async deleteGeneration(id, userId) {
+      const { rows } = userId
+        ? await pool.query(`DELETE FROM generations WHERE id = $1 AND user_id = $2 RETURNING *`, [
+            id,
+            userId,
+          ])
+        : await pool.query(`DELETE FROM generations WHERE id = $1 RETURNING *`, [id]);
       return rows[0] ? mapGen(rows[0]) : null;
     },
     async listExpiredGenerations(cutoffIso) {
-      const { rows } = await pool.query(`SELECT * FROM generations WHERE created_at < $1`, [cutoffIso]);
+      const { rows } = await pool.query(`SELECT * FROM generations WHERE created_at < $1`, [
+        cutoffIso,
+      ]);
       return rows.map(mapGen);
     },
 
-    async listCustomVoices() {
-      const { rows } = await pool.query(`SELECT * FROM custom_voices ORDER BY created_at DESC`);
+    async listCustomVoices(userId) {
+      const { rows } = userId
+        ? await pool.query(`SELECT * FROM custom_voices WHERE user_id = $1 ORDER BY created_at DESC`, [
+            userId,
+          ])
+        : await pool.query(`SELECT * FROM custom_voices ORDER BY created_at DESC`);
       return rows.map((r) => ({
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         name: String(r.name),
         gender: r.gender as VoiceGender,
         ageLabelUz: String(r.age_label_uz),
@@ -527,6 +695,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
       if (!r) return null;
       return {
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         name: String(r.name),
         gender: r.gender as VoiceGender,
         ageLabelUz: String(r.age_label_uz),
@@ -540,10 +709,11 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveCustomVoice(v) {
       await pool.query(
-        `INSERT INTO custom_voices (id, name, gender, age_label_uz, style_label_uz, description_uz, reference_storage_key, consent_confirmed, consent_at, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO custom_voices (id, user_id, name, gender, age_label_uz, style_label_uz, description_uz, reference_storage_key, consent_confirmed, consent_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           v.id,
+          v.userId ?? null,
           v.name,
           v.gender,
           v.ageLabelUz,
@@ -556,12 +726,18 @@ function createPostgresStore(databaseUrl: string): DataStore {
         ]
       );
     },
-    async deleteCustomVoice(id) {
-      const { rows } = await pool.query(`DELETE FROM custom_voices WHERE id = $1 RETURNING *`, [id]);
+    async deleteCustomVoice(id, userId) {
+      const { rows } = userId
+        ? await pool.query(`DELETE FROM custom_voices WHERE id = $1 AND user_id = $2 RETURNING *`, [
+            id,
+            userId,
+          ])
+        : await pool.query(`DELETE FROM custom_voices WHERE id = $1 RETURNING *`, [id]);
       const r = rows[0];
       if (!r) return null;
       return {
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         name: String(r.name),
         gender: r.gender as VoiceGender,
         ageLabelUz: String(r.age_label_uz),
@@ -574,10 +750,16 @@ function createPostgresStore(databaseUrl: string): DataStore {
       };
     },
 
-    async listRules() {
-      const { rows } = await pool.query(`SELECT * FROM pronunciation_rules ORDER BY created_at DESC`);
+    async listRules(userId) {
+      const { rows } = userId
+        ? await pool.query(
+            `SELECT * FROM pronunciation_rules WHERE user_id = $1 ORDER BY created_at DESC`,
+            [userId]
+          )
+        : await pool.query(`SELECT * FROM pronunciation_rules ORDER BY created_at DESC`);
       return rows.map((r) => ({
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         pattern: String(r.pattern),
         replacement: String(r.replacement),
         isRegex: Boolean(r.is_regex),
@@ -587,19 +769,29 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveRule(r) {
       await pool.query(
-        `INSERT INTO pronunciation_rules (id, pattern, replacement, is_regex, case_sensitive, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [r.id, r.pattern, r.replacement, r.isRegex, r.caseSensitive, r.createdAt]
+        `INSERT INTO pronunciation_rules (id, user_id, pattern, replacement, is_regex, case_sensitive, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [r.id, r.userId ?? null, r.pattern, r.replacement, r.isRegex, r.caseSensitive, r.createdAt]
       );
     },
-    async deleteRule(id) {
-      const res = await pool.query(`DELETE FROM pronunciation_rules WHERE id = $1`, [id]);
+    async deleteRule(id, userId) {
+      const res = userId
+        ? await pool.query(`DELETE FROM pronunciation_rules WHERE id = $1 AND user_id = $2`, [
+            id,
+            userId,
+          ])
+        : await pool.query(`DELETE FROM pronunciation_rules WHERE id = $1`, [id]);
       return (res.rowCount ?? 0) > 0;
     },
 
-    async listApiKeys() {
-      const { rows } = await pool.query(`SELECT * FROM api_keys ORDER BY created_at DESC`);
+    async listApiKeys(userId) {
+      const { rows } = userId
+        ? await pool.query(`SELECT * FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC`, [
+            userId,
+          ])
+        : await pool.query(`SELECT * FROM api_keys ORDER BY created_at DESC`);
       return rows.map((r) => ({
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         name: String(r.name),
         prefix: String(r.prefix),
         keyHash: String(r.key_hash),
@@ -613,6 +805,7 @@ function createPostgresStore(databaseUrl: string): DataStore {
       if (!r) return null;
       return {
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         name: String(r.name),
         prefix: String(r.prefix),
         keyHash: String(r.key_hash),
@@ -622,15 +815,17 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveApiKey(k) {
       await pool.query(
-        `INSERT INTO api_keys (id, name, prefix, key_hash, created_at) VALUES ($1,$2,$3,$4,$5)`,
-        [k.id, k.name, k.prefix, k.keyHash, k.createdAt]
+        `INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [k.id, k.userId ?? null, k.name, k.prefix, k.keyHash, k.createdAt]
       );
     },
     async touchApiKey(id) {
       await pool.query(`UPDATE api_keys SET last_used_at = NOW() WHERE id = $1`, [id]);
     },
-    async deleteApiKey(id) {
-      const res = await pool.query(`DELETE FROM api_keys WHERE id = $1`, [id]);
+    async deleteApiKey(id, userId) {
+      const res = userId
+        ? await pool.query(`DELETE FROM api_keys WHERE id = $1 AND user_id = $2`, [id, userId])
+        : await pool.query(`DELETE FROM api_keys WHERE id = $1`, [id]);
       return (res.rowCount ?? 0) > 0;
     },
 
@@ -643,7 +838,9 @@ function createPostgresStore(databaseUrl: string): DataStore {
       );
     },
     async getOAuthClient(clientId) {
-      const { rows } = await pool.query(`SELECT * FROM oauth_clients WHERE client_id = $1`, [clientId]);
+      const { rows } = await pool.query(`SELECT * FROM oauth_clients WHERE client_id = $1`, [
+        clientId,
+      ]);
       const r = rows[0];
       if (!r) return null;
       return {
@@ -655,10 +852,11 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveOAuthCode(c) {
       await pool.query(
-        `INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO oauth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           c.codeHash,
+          c.userId ?? null,
           c.clientId,
           c.redirectUri,
           c.codeChallenge,
@@ -670,11 +868,14 @@ function createPostgresStore(databaseUrl: string): DataStore {
       );
     },
     async consumeOAuthCode(codeHash) {
-      const { rows } = await pool.query(`DELETE FROM oauth_codes WHERE code_hash = $1 RETURNING *`, [codeHash]);
+      const { rows } = await pool.query(`DELETE FROM oauth_codes WHERE code_hash = $1 RETURNING *`, [
+        codeHash,
+      ]);
       const r = rows[0];
       if (!r) return null;
       return {
         codeHash: String(r.code_hash),
+        userId: r.user_id ? String(r.user_id) : undefined,
         clientId: String(r.client_id),
         redirectUri: String(r.redirect_uri),
         codeChallenge: String(r.code_challenge),
@@ -686,17 +887,28 @@ function createPostgresStore(databaseUrl: string): DataStore {
     },
     async saveOAuthToken(t) {
       await pool.query(
-        `INSERT INTO oauth_tokens (token_hash, refresh_token_hash, client_id, scope, expires_at, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [t.tokenHash, t.refreshTokenHash ?? null, t.clientId, t.scope, t.expiresAt, t.createdAt]
+        `INSERT INTO oauth_tokens (token_hash, user_id, refresh_token_hash, client_id, scope, expires_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          t.tokenHash,
+          t.userId ?? null,
+          t.refreshTokenHash ?? null,
+          t.clientId,
+          t.scope,
+          t.expiresAt,
+          t.createdAt,
+        ]
       );
     },
     async findOAuthTokenByHash(tokenHash) {
-      const { rows } = await pool.query(`SELECT * FROM oauth_tokens WHERE token_hash = $1`, [tokenHash]);
+      const { rows } = await pool.query(`SELECT * FROM oauth_tokens WHERE token_hash = $1`, [
+        tokenHash,
+      ]);
       const r = rows[0];
       if (!r) return null;
       return {
         tokenHash: String(r.token_hash),
+        userId: r.user_id ? String(r.user_id) : undefined,
         refreshTokenHash: r.refresh_token_hash ? String(r.refresh_token_hash) : undefined,
         clientId: String(r.client_id),
         scope: String(r.scope),
@@ -705,11 +917,15 @@ function createPostgresStore(databaseUrl: string): DataStore {
       };
     },
     async findOAuthTokenByRefreshHash(refreshHash) {
-      const { rows } = await pool.query(`SELECT * FROM oauth_tokens WHERE refresh_token_hash = $1`, [refreshHash]);
+      const { rows } = await pool.query(
+        `SELECT * FROM oauth_tokens WHERE refresh_token_hash = $1`,
+        [refreshHash]
+      );
       const r = rows[0];
       if (!r) return null;
       return {
         tokenHash: String(r.token_hash),
+        userId: r.user_id ? String(r.user_id) : undefined,
         refreshTokenHash: r.refresh_token_hash ? String(r.refresh_token_hash) : undefined,
         clientId: String(r.client_id),
         scope: String(r.scope),
@@ -723,14 +939,20 @@ function createPostgresStore(databaseUrl: string): DataStore {
 
     async addAuditLog(l) {
       await pool.query(
-        `INSERT INTO audit_logs (id, source, action, detail, actor, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [l.id, l.source, l.action, l.detail, l.actor, l.createdAt]
+        `INSERT INTO audit_logs (id, user_id, source, action, detail, actor, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [l.id, l.userId ?? null, l.source, l.action, l.detail, l.actor, l.createdAt]
       );
     },
-    async listAuditLogs(limit = 50) {
-      const { rows } = await pool.query(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT $1`, [limit]);
+    async listAuditLogs(limit = 50, userId) {
+      const { rows } = userId
+        ? await pool.query(`SELECT * FROM audit_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`, [
+            userId,
+            limit,
+          ])
+        : await pool.query(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT $1`, [limit]);
       return rows.map((r) => ({
         id: String(r.id),
+        userId: r.user_id ? String(r.user_id) : undefined,
         source: r.source as AuditLogRecord["source"],
         action: String(r.action),
         detail: String(r.detail),

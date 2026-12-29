@@ -9,11 +9,20 @@ services:
       - key: NODE_ENV
         value: production
       - key: PUBLIC_BASE_URL
-        sync: false # Masalan: https://ovozlab-uz-tts.onrender.com
+        sync: false # Masalan: https://ovozlab.onrender.com
+      # === Google Sign-In (hamma o'z Google akkaunti bilan kirishi uchun) ===
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false # Ixtiyoriy: sizning Google emailingiz
+      - key: GOOGLE_ALLOWED_EMAILS
+        sync: false # Bo'sh qoldirsangiz hamma Google akkauntlar kira oladi
       - key: ADMIN_USERNAME
         value: admin
       - key: ADMIN_PASSWORD
-        sync: false # Akangiz kirishi uchun kuchli parol
+        sync: false # Ixtiyoriy fallback parol
       - key: SESSION_SECRET
         generateValue: true
       - key: DEFAULT_PROVIDER

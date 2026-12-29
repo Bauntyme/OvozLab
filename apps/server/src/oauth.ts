@@ -1,13 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { appConfig } from "./config.js";
-import { sha256, verifyAdminPassword } from "./auth.js";
+import {
+  ADMIN_USER_ID,
+  SESSION_COOKIE_NAME,
+  isGoogleAuthEnabled,
+  isPasswordAuthEnabled,
+  sha256,
+  verifyAdminPassword,
+  verifySessionToken,
+} from "./auth.js";
 import type { DataStore } from "./store.js";
 
 function getBaseUrl(req: Request): string {
-  if (process.env.PUBLIC_BASE_URL?.trim()) {
-    return appConfig.publicBaseUrl;
-  }
+  if (process.env.PUBLIC_BASE_URL?.trim()) return appConfig.publicBaseUrl;
   const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol || "http";
   const host = req.headers.host || `localhost:${appConfig.port}`;
   return `${proto}://${host}`;
@@ -26,7 +32,10 @@ function isAllowedRedirectUri(uri: string): boolean {
   try {
     const parsed = new URL(uri);
     if (parsed.protocol === "https:") return true;
-    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
       return true;
     }
     return false;
@@ -44,11 +53,52 @@ function renderConsentPage(params: {
   codeChallengeMethod: string;
   scope: string;
   resource: string;
+  loggedInLabel?: string;
+  googleLoginUrl?: string;
+  allowPassword: boolean;
   error?: string;
 }): string {
   const errHtml = params.error
     ? `<div style="background:#3b1318;border:1px solid #ef4444;color:#fecaca;padding:10px 12px;border-radius:10px;margin-bottom:14px;font-size:14px;">${escapeHtml(params.error)}</div>`
     : "";
+
+  const hiddenFields = `
+    <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}"/>
+    <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}"/>
+    <input type="hidden" name="state" value="${escapeHtml(params.state)}"/>
+    <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}"/>
+    <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}"/>
+    <input type="hidden" name="scope" value="${escapeHtml(params.scope)}"/>
+    <input type="hidden" name="resource" value="${escapeHtml(params.resource)}"/>
+  `;
+
+  let bodyHtml = "";
+  if (params.loggedInLabel) {
+    bodyHtml = `
+      <div style="background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.35);color:#ccfbf1;padding:10px 12px;border-radius:10px;margin-bottom:16px;font-size:13px;">
+        Kirilgan akkaunt: <strong>${escapeHtml(params.loggedInLabel)}</strong>
+      </div>
+      <form method="POST" action="/oauth/authorize">
+        ${hiddenFields}
+        <input type="hidden" name="use_session" value="1"/>
+        <button type="submit">Ruxsat berish va ChatGPT’ga ulash</button>
+      </form>
+    `;
+  } else {
+    const googleBtn = params.googleLoginUrl
+      ? `<a href="${escapeHtml(params.googleLoginUrl)}" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;background:#fff;color:#111827;font-weight:600;font-size:15px;text-decoration:none;margin-bottom:14px;">Google bilan kirish va ulash</a>`
+      : "";
+    const pwForm = params.allowPassword
+      ? `<form method="POST" action="/oauth/authorize">
+          ${hiddenFields}
+          <label for="pw">Admin parol</label>
+          <input id="pw" name="password" type="password" required placeholder="OvozLab parolingizni kiriting"/>
+          <button type="submit" style="background:linear-gradient(135deg,#7c5cff,#14b8a6);">Parol bilan ruxsat berish</button>
+        </form>`
+      : "";
+    bodyHtml = googleBtn + pwForm;
+  }
+
   return `<!doctype html>
 <html lang="uz">
 <head>
@@ -71,32 +121,16 @@ function renderConsentPage(params: {
   <div class="card">
     <div class="badge">OvozLab MCP • OAuth 2.1</div>
     <h1>Ulashga ruxsat berasizmi?</h1>
-    <p><strong>${escapeHtml(params.clientName)}</strong> sizning OvozLab TTS Studio’ingizga (o‘zbekcha ovoz yaratish, ovozlar ro‘yxati va talaffuz lug‘ati) ulanmoqchi.</p>
+    <p><strong>${escapeHtml(params.clientName)}</strong> sizning OvozLab akkauntingizga (o‘zbekcha ovoz yaratish, ovozlar ro‘yxati va lug‘at) ulanmoqchi.</p>
     ${errHtml}
-    <form method="POST" action="/oauth/authorize">
-      <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}"/>
-      <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}"/>
-      <input type="hidden" name="state" value="${escapeHtml(params.state)}"/>
-      <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}"/>
-      <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}"/>
-      <input type="hidden" name="scope" value="${escapeHtml(params.scope)}"/>
-      <input type="hidden" name="resource" value="${escapeHtml(params.resource)}"/>
-      <label for="pw">Admin parol</label>
-      <input id="pw" name="password" type="password" required placeholder="OvozLab parolingizni kiriting"/>
-      <button type="submit">Ruxsat berish va ulash</button>
-    </form>
+    ${bodyHtml}
     <div class="meta">Redirect: ${escapeHtml(params.redirectUri)}</div>
   </div>
 </body>
 </html>`;
 }
 
-/**
- * MCP OAuth 2.1 Authorization Server (ChatGPT Custom MCP Plugin bilan mos).
- * Qo'llab-quvvatlaydi: RFC 9728, RFC 8414, DCR (RFC 7591), PKCE S256, Refresh Token.
- */
 export function registerOAuthRoutes(app: Express, store: DataStore): void {
-  // RFC 9728 — Protected Resource Metadata
   app.get("/.well-known/oauth-protected-resource", (req: Request, res: Response) => {
     const base = getBaseUrl(req);
     res.json({
@@ -107,7 +141,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     });
   });
 
-  // Ba'zi klientlar path-scoped variantini so'raydi
   app.get("/.well-known/oauth-protected-resource/mcp", (req: Request, res: Response) => {
     const base = getBaseUrl(req);
     res.json({
@@ -118,7 +151,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     });
   });
 
-  // RFC 8414 — Authorization Server Metadata
   app.get("/.well-known/oauth-authorization-server", (req: Request, res: Response) => {
     const base = getBaseUrl(req);
     res.json({
@@ -134,7 +166,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     });
   });
 
-  // RFC 7591 — Dynamic Client Registration (ChatGPT avtomatik ro'yxatdan o'tadi)
   app.post("/oauth/register", async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as {
       client_name?: string;
@@ -145,7 +176,10 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
       : [];
 
     if (redirectUris.length === 0) {
-      res.status(400).json({ error: "invalid_redirect_uri", error_description: "Kamida bitta HTTPS/localhost redirect_uri kerak." });
+      res.status(400).json({
+        error: "invalid_redirect_uri",
+        error_description: "Kamida bitta HTTPS/localhost redirect_uri kerak.",
+      });
       return;
     }
 
@@ -168,7 +202,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     });
   });
 
-  // Authorization Consent UI
   app.get("/oauth/authorize", async (req: Request, res: Response) => {
     const clientId = String(req.query.client_id || "");
     const redirectUri = String(req.query.redirect_uri || "");
@@ -182,7 +215,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
       res.status(400).send("Noto'g'ri redirect_uri.");
       return;
     }
-
     if (codeChallengeMethod !== "S256" || !codeChallenge) {
       res.status(400).send("PKCE S256 talab qilinadi.");
       return;
@@ -193,6 +225,11 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
       res.status(400).send("redirect_uri ro'yxatdan o'tmagan.");
       return;
     }
+
+    const session = verifySessionToken(req.cookies?.[SESSION_COOKIE_NAME] as string | undefined);
+    const returnTo = `/oauth/authorize?${new URLSearchParams(
+      req.query as Record<string, string>
+    ).toString()}`;
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(
@@ -205,6 +242,11 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
         codeChallengeMethod,
         scope,
         resource,
+        loggedInLabel: session ? session.email || session.username : undefined,
+        googleLoginUrl: isGoogleAuthEnabled()
+          ? `/api/auth/google?returnTo=${encodeURIComponent(returnTo)}`
+          : undefined,
+        allowPassword: isPasswordAuthEnabled(),
       })
     );
   });
@@ -218,7 +260,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     const codeChallengeMethod = body.code_challenge_method || "S256";
     const scope = body.scope || "tts:write tts:read";
     const resource = body.resource || "";
-    const password = body.password || "";
 
     if (!isAllowedRedirectUri(redirectUri) || !codeChallenge || codeChallengeMethod !== "S256") {
       res.status(400).send("Noto'g'ri OAuth so'rovi.");
@@ -231,7 +272,17 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
       return;
     }
 
-    if (!verifyAdminPassword(password)) {
+    const session = verifySessionToken(req.cookies?.[SESSION_COOKIE_NAME] as string | undefined);
+    let userId: string;
+    let actor: string;
+
+    if (body.use_session === "1" && session) {
+      userId = session.userId;
+      actor = session.email ? `google:${session.email}` : `admin:${session.username}`;
+    } else if (verifyAdminPassword(body.password || "")) {
+      userId = ADMIN_USER_ID;
+      actor = `admin:${appConfig.adminUsername}`;
+    } else {
       res.status(401).setHeader("Content-Type", "text/html; charset=utf-8");
       res.send(
         renderConsentPage({
@@ -243,7 +294,9 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
           codeChallengeMethod,
           scope,
           resource,
-          error: "Parol noto‘g‘ri. Qaytadan urinib ko‘ring.",
+          googleLoginUrl: isGoogleAuthEnabled() ? `/api/auth/google` : undefined,
+          allowPassword: isPasswordAuthEnabled(),
+          error: "Avtorizatsiya amalga oshmadi. Google bilan kiring yoki to‘g‘ri parol kiriting.",
         })
       );
       return;
@@ -252,6 +305,7 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     const rawCode = randomBytes(24).toString("base64url");
     await store.saveOAuthCode({
       codeHash: sha256(rawCode),
+      userId,
       clientId,
       redirectUri,
       codeChallenge,
@@ -263,10 +317,11 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
 
     await store.addAuditLog({
       id: randomBytes(8).toString("hex"),
+      userId,
       source: "oauth",
       action: "oauth_authorize",
       detail: `${client?.clientName || clientId} ulandi`,
-      actor: `admin:${appConfig.adminUsername}`,
+      actor,
       createdAt: new Date().toISOString(),
     });
 
@@ -276,7 +331,6 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
     res.redirect(302, target.toString());
   });
 
-  // Token exchange (authorization_code & refresh_token)
   app.post("/oauth/token", async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, string>;
     const grantType = body.grant_type;
@@ -308,9 +362,10 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
 
       const accessToken = randomBytes(32).toString("base64url");
       const refreshToken = randomBytes(32).toString("base64url");
-      const expiresIn = 60 * 60 * 24 * 30; // 30 kun
+      const expiresIn = 60 * 60 * 24 * 30;
       await store.saveOAuthToken({
         tokenHash: sha256(accessToken),
+        userId: rec.userId,
         refreshTokenHash: sha256(refreshToken),
         clientId: rec.clientId,
         scope: rec.scope,
@@ -345,6 +400,7 @@ export function registerOAuthRoutes(app: Express, store: DataStore): void {
       const expiresIn = 60 * 60 * 24 * 30;
       await store.saveOAuthToken({
         tokenHash: sha256(accessToken),
+        userId: existing.userId,
         refreshTokenHash: sha256(nextRefresh),
         clientId: existing.clientId,
         scope: existing.scope,

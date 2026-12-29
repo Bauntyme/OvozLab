@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { STRINGS, type Lang } from "../i18n";
+import type { UserProfile } from "../types";
 
 export type PageId = "studio" | "dialogue" | "voices" | "dictionary" | "history" | "integrations";
 
@@ -16,6 +17,7 @@ interface SidebarProps {
   active: PageId;
   onChange: (page: PageId) => void;
   lang: Lang;
+  user: UserProfile | null;
   onToggleLang: () => void;
   onLogout: () => void;
 }
@@ -29,12 +31,11 @@ const ITEMS: Array<{ id: PageId; icon: typeof AudioWaveform }> = [
   { id: "integrations", icon: PlugZap },
 ];
 
-export function Sidebar({ active, onChange, lang, onToggleLang, onLogout }: SidebarProps) {
+export function Sidebar({ active, onChange, lang, user, onToggleLang, onLogout }: SidebarProps) {
   const t = STRINGS[lang];
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col border-r border-white/8 bg-[#0c0f16]/90 backdrop-blur-xl px-4 py-5">
         <div className="flex items-center gap-3 px-2 mb-7">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-violet-500 to-teal-400 flex items-center justify-center shadow-lg shadow-violet-500/20">
@@ -66,7 +67,30 @@ export function Sidebar({ active, onChange, lang, onToggleLang, onLogout }: Side
           })}
         </nav>
 
-        <div className="pt-4 border-t border-white/8 space-y-2">
+        <div className="pt-4 border-t border-white/8 space-y-2.5">
+          {user && (
+            <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/4">
+              {user.picture ? (
+                <img
+                  src={user.picture}
+                  alt={user.name}
+                  className="h-8 w-8 rounded-full object-cover border border-white/10"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-violet-500/25 text-violet-200 flex items-center justify-center text-xs font-bold">
+                  {user.name.charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white truncate">{user.name}</div>
+                {user.email && (
+                  <div className="text-[10px] text-zinc-400 truncate">{user.email}</div>
+                )}
+              </div>
+            </div>
+          )}
+
           <button
             onClick={onToggleLang}
             className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium text-zinc-300 bg-white/5 hover:bg-white/10 transition cursor-pointer"

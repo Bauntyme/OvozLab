@@ -97,10 +97,10 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
         ))}
 
         <div className="rounded-xl bg-violet-500/8 border border-violet-500/20 p-3.5 text-xs text-zinc-300 leading-relaxed space-y-1">
-          <div className="font-semibold text-violet-300">Akangizning ChatGPT’siga ulash (3 qadam):</div>
+          <div className="font-semibold text-violet-300">ChatGPT’ga ulash (har bir foydalanuvchi uchun 3 qadam):</div>
           <div>1. ChatGPT’da <b>Plugins / Settings → Add custom MCP server</b> bo‘limini oching.</div>
           <div>2. URL sifatida yuqoridagi <b>/mcp</b> manzilini qo‘ying, Auth: <b>OAuth</b> tanlang.</div>
-          <div>3. Ochilgan oynada OvozLab admin parolini kiriting — tayyor! ChatGPT’ga <i>“shu matnni qiz bola ovozida o‘zbekcha audio qil”</i> deb yozsangiz kifoya.</div>
+          <div>3. Ochilgan oynada <b>Google bilan kirish</b> (yoki admin parol) orqali ruxsat bering — tayyor! Har kimning audiolari, lug‘ati va kalitlari alohida saqlanadi.</div>
         </div>
       </div>
 

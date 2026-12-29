@@ -7,6 +7,7 @@ import type {
   ProviderId,
   ProvidersResponse,
   RuleItem,
+  UserProfile,
   VoiceInfo,
 } from "./types";
 
@@ -34,9 +35,10 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  me: () => req<{ authenticated: boolean; actor?: string }>("/api/auth/me"),
+  authProviders: () => req<{ googleEnabled: boolean; passwordEnabled: boolean }>("/api/auth/providers"),
+  me: () => req<{ authenticated: boolean; user: UserProfile }>("/api/auth/me"),
   login: (password: string) =>
-    req<{ ok: boolean; username: string }>("/api/auth/login", {
+    req<{ ok: boolean; user: UserProfile }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ password }),
     }),
