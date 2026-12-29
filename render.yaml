@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: ovozlab-uz-tts
+    runtime: docker
+    plan: free # Doim uyg'oq turishi uchun 'starter' ($7/oy) ga o'tkazish mumkin
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_BASE_URL
+        sync: false # Masalan: https://ovozlab-uz-tts.onrender.com
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false # Akangiz kirishi uchun kuchli parol
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DEFAULT_PROVIDER
+        value: auto
+      - key: ENABLE_EDGE_TTS
+        value: "true"
+      # === Hugging Face ZeroGPU Space (100% bulutda, laptop o'chiq bo'lsa ham ishlaydi!) ===
+      - key: HF_SPACE_URL
+        sync: false # Masalan: username/ovozlab-uz-tts
+      - key: HF_TOKEN
+        sync: false
+      - key: HF_SPACE_API_SECRET
+        sync: false
+      # === Ixtiyoriy: Neon Postgres (bepul, o'chmaydi!) ===
+      - key: DATABASE_URL
+        sync: false
+      # === Ixtiyoriy: Cloudflare R2 (10 GB bepul audio saqlash) ===
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: AUDIO_TTL_DAYS
+        value: "30"
+      # === Ixtiyoriy: ElevenLabs API (eleven_v4 / v3 / flash_v2_5, uz) ===
+      - key: ELEVENLABS_API_KEY
+        sync: false

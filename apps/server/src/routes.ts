@@ -1,0 +1,500 @@
+import { randomUUID } from "node:crypto";
+import type { Express, Request, Response } from "express";
+import multer from "multer";
+import { z } from "zod";
+import { AVAILABLE_AUDIO_TAGS, buildSpeechPlan } from "@ovozlab/uzbek-nlp";
+import { getProviderStatuses, synthesizeDialogue } from "@ovozlab/tts-core";
+import {
+  SESSION_COOKIE_NAME,
+  checkLoginRateLimit,
+  createSessionToken,
+  generateApiKey,
+  requireAdminSession,
+  requireAuth,
+  verifyAdminPassword,
+  verifyAudioToken,
+  type AuthContext,
+} from "./auth.js";
+import { appConfig } from "./config.js";
+import { buildAudioPublicUrl, getAllVoices, runAndPersistSynthesis } from "./mcp.js";
+import { buildOpenApiSpec } from "./openapi.js";
+import type { AudioStorage } from "./storage.js";
+import type { DataStore, GenerationRecord } from "./store.js";
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok =
+      file.mimetype.startsWith("audio/") ||
+      /\.(wav|mp3|ogg|m4a|flac|webm)$/i.test(file.originalname);
+    cb(null, ok);
+  },
+});
+
+function getBaseUrl(req: Request): string {
+  if (process.env.PUBLIC_BASE_URL?.trim()) return appConfig.publicBaseUrl;
+  const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol || "http";
+  return `${proto}://${req.headers.host || `localhost:${appConfig.port}`}`;
+}
+
+export function registerApiRoutes(app: Express, store: DataStore, storage: AudioStorage): void {
+  // === Health Check (Render + UptimeRobot) ===
+  app.get("/health", (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: "ovozlab",
+      time: new Date().toISOString(),
+      database: store.mode,
+      storage: storage.mode,
+      hfSpaceConfigured: Boolean(appConfig.provider.hfSpaceUrl),
+      elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
+    });
+  });
+
+  // === OpenAPI 3.1 (Custom GPT Actions) ===
+  app.get("/openapi.json", (req: Request, res: Response) => {
+    res.json(buildOpenApiSpec(getBaseUrl(req)));
+  });
+
+  // === Auth ===
+  app.post("/api/auth/login", (req: Request, res: Response) => {
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    if (!checkLoginRateLimit(ip)) {
+      res.status(429).json({ error: "Juda ko‘p urinish. 10 daqiqadan keyin qayta urinib ko‘ring." });
+      return;
+    }
+    const schema = z.object({ password: z.string().min(1) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success || !verifyAdminPassword(parsed.data.password)) {
+      res.status(401).json({ error: "Parol noto‘g‘ri." });
+      return;
+    }
+    const token = createSessionToken(appConfig.adminUsername);
+    res.cookie(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appConfig.isProd,
+      maxAge: 1000 * 60 * 60 * 24 * 14,
+      path: "/",
+    });
+    res.json({ ok: true, username: appConfig.adminUsername });
+  });
+
+  app.post("/api/auth/logout", (_req: Request, res: Response) => {
+    res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+    res.json({ ok: true });
+  });
+
+  app.get("/api/auth/me", (req: Request, res: Response) => {
+    const authCookie = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    if (!authCookie) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    // requireAuth o'rniga to'g'ridan-to'g'ri session check qilamiz
+    requireAdminSession()(req, res, () => {
+      const auth = (req as Request & { auth?: AuthContext }).auth;
+      res.json({ authenticated: true, actor: auth?.actor });
+    });
+  });
+
+  // === Protected REST API ===
+  const authMw = requireAuth(store);
+
+  app.get("/api/v1/providers", authMw, (req: Request, res: Response) => {
+    res.json({
+      providers: getProviderStatuses(appConfig.provider),
+      audioTags: AVAILABLE_AUDIO_TAGS,
+      database: store.mode,
+      storage: storage.mode,
+      mcpUrl: `${getBaseUrl(req)}/mcp`,
+      openApiUrl: `${getBaseUrl(req)}/openapi.json`,
+      audioTtlDays: appConfig.audioTtlDays,
+    });
+  });
+
+  app.get("/api/v1/voices", authMw, async (req: Request, res: Response) => {
+    let voices = await getAllVoices(store, getBaseUrl(req));
+    const gender = req.query.gender as string | undefined;
+    if (gender === "female" || gender === "male") {
+      voices = voices.filter((v) => v.gender === gender);
+    }
+    res.json({ voices });
+  });
+
+  // Ovoz klonlash (faqat rozilik bilan, HF ZeroGPU reference sifatida saqlanadi)
+  app.post(
+    "/api/v1/voices/clone",
+    requireAdminSession(),
+    upload.single("audio"),
+    async (req: Request, res: Response) => {
+      if (!req.file) {
+        res.status(400).json({ error: "Audio namuna (.wav/.mp3/.ogg) yuklang." });
+        return;
+      }
+      const consent = req.body.consentConfirmed === "true" || req.body.consentConfirmed === true;
+      if (!consent) {
+        res.status(400).json({ error: "Ovoz egasining roziligini tasdiqlash majburiy." });
+        return;
+      }
+      const name = String(req.body.name || "").trim().slice(0, 60);
+      const gender = req.body.gender === "male" ? "male" : "female";
+      if (!name) {
+        res.status(400).json({ error: "Ovoz nomini kiriting." });
+        return;
+      }
+
+      const id = `clone-${randomUUID().slice(0, 8)}`;
+      const ext = (req.file.originalname.split(".").pop() || "wav").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const storageKey = `refs/${id}.${ext || "wav"}`;
+      await storage.put(storageKey, req.file.buffer, req.file.mimetype || "audio/wav");
+
+      const now = new Date().toISOString();
+      await store.saveCustomVoice({
+        id,
+        name,
+        gender,
+        ageLabelUz: gender === "female" ? "Klonlangan (Qiz/Ayol)" : "Klonlangan (Yigit/Erkak)",
+        styleLabelUz: "Maxsus klon (HF GPU)",
+        descriptionUz: String(req.body.description || "Foydalanuvchi roziligi bilan yuklangan ovoz namunasi.").slice(0, 200),
+        referenceStorageKey: storageKey,
+        consentConfirmed: true,
+        consentAt: now,
+        createdAt: now,
+      });
+
+      res.status(201).json({ ok: true, id, name, gender });
+    }
+  );
+
+  app.delete("/api/v1/voices/:id", requireAdminSession(), async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const removed = await store.deleteCustomVoice(id);
+    if (!removed) {
+      res.status(404).json({ error: "Ovoz topilmadi." });
+      return;
+    }
+    await storage.delete(removed.referenceStorageKey);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/v1/normalize", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      text: z.string().min(1).max(60000),
+      scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
+      pauseScale: z.number().min(0.4).max(2.0).optional().default(1.0),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
+      return;
+    }
+    const rules = await store.listRules();
+    const plan = buildSpeechPlan(parsed.data.text, {
+      scriptMode: parsed.data.scriptMode,
+      pauseScale: parsed.data.pauseScale,
+      customRules: rules.map((r) => ({
+        pattern: r.pattern,
+        replacement: r.replacement,
+        isRegex: r.isRegex,
+        caseSensitive: r.caseSensitive,
+      })),
+    });
+    res.json(plan);
+  });
+
+  app.post("/api/v1/tts", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      text: z.string().min(1).max(60000),
+      voiceId: z.string().optional().default("uz-madina"),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default("auto"),
+      model: z.string().optional(),
+      emotion: z
+        .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
+        .optional()
+        .default("neutral"),
+      speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      stability: z.number().min(0).max(1).optional(),
+      similarityBoost: z.number().min(0).max(1).optional(),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      normalizeText: z.boolean().optional().default(true),
+      scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
+      pauseScale: z.number().min(0.4).max(2.0).optional().default(1.0),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
+      return;
+    }
+
+    const auth = (req as Request & { auth?: AuthContext }).auth;
+    try {
+      const out = await runAndPersistSynthesis({
+        store,
+        storage,
+        baseUrl: getBaseUrl(req),
+        source: auth?.kind === "session" ? "web" : "api",
+        actor: auth?.actor || "api",
+        ...parsed.data,
+      });
+      res.json({
+        ...out.record,
+        audioUrl: out.audioUrl,
+        fallbackReason: out.fallbackReason,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Sintez xatosi." });
+    }
+  });
+
+  app.post("/api/v1/dialogue", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      lines: z
+        .array(
+          z.object({
+            speaker: z.string().optional(),
+            voiceId: z.string().min(1),
+            text: z.string().min(1),
+            emotion: z
+              .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
+              .optional(),
+            pauseAfterMs: z.number().int().min(100).max(3000).optional(),
+          })
+        )
+        .min(1)
+        .max(50),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default("auto"),
+      model: z.string().optional(),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      normalizeText: z.boolean().optional().default(true),
+      scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri dialog so‘rovi." });
+      return;
+    }
+
+    const auth = (req as Request & { auth?: AuthContext }).auth;
+    try {
+      const [voices, rules] = await Promise.all([getAllVoices(store, getBaseUrl(req)), store.listRules()]);
+      const result = await synthesizeDialogue(
+        {
+          ...parsed.data,
+          customRules: rules.map((r) => ({
+            pattern: r.pattern,
+            replacement: r.replacement,
+            isRegex: r.isRegex,
+            caseSensitive: r.caseSensitive,
+          })),
+        },
+        appConfig.provider,
+        voices
+      );
+      const id = randomUUID();
+      const storageKey = `audio/${id}.${result.format}`;
+      const stored = await storage.put(storageKey, result.audioBuffer, result.mimeType);
+      const record: GenerationRecord = {
+        id,
+        rawText: parsed.data.lines.map((l) => `${l.speaker || l.voiceId}: ${l.text}`).join("\n"),
+        normalizedText: result.normalizedText,
+        voiceId: "dialogue",
+        voiceName: result.voiceName,
+        providerUsed: result.providerUsed,
+        modelUsed: result.modelUsed,
+        format: result.format,
+        mimeType: result.mimeType,
+        durationMs: result.durationMs,
+        charCount: result.charCount,
+        chunkCount: result.chunkCount,
+        cacheKey: result.cacheKey,
+        storageKey,
+        publicUrl: stored.publicUrl,
+        source: auth?.kind === "session" ? "web" : "api",
+        fallbackUsed: result.fallbackUsed,
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveGeneration(record);
+      await store.addAuditLog({
+        id: randomUUID(),
+        source: record.source,
+        action: "synthesize_dialogue",
+        detail: `${parsed.data.lines.length} qator • ${Math.round(record.durationMs / 100) / 10}s`,
+        actor: auth?.actor || "api",
+        createdAt: record.createdAt,
+      });
+      res.json({
+        ...record,
+        audioUrl: buildAudioPublicUrl(getBaseUrl(req), record),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Dialog xatosi." });
+    }
+  });
+
+  app.get("/api/v1/history", authMw, async (req: Request, res: Response) => {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50)));
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const baseUrl = getBaseUrl(req);
+    const items = await store.listGenerations(limit, search);
+    res.json({
+      items: items.map((r) => ({ ...r, audioUrl: buildAudioPublicUrl(baseUrl, r) })),
+    });
+  });
+
+  app.delete("/api/v1/history/:id", requireAdminSession(), async (req: Request, res: Response) => {
+    const removed = await store.deleteGeneration(String(req.params.id));
+    if (!removed) {
+      res.status(404).json({ error: "Topilmadi." });
+      return;
+    }
+    await storage.delete(removed.storageKey);
+    res.json({ ok: true });
+  });
+
+  // === Dictionary ===
+  app.get("/api/v1/dictionary", authMw, async (_req: Request, res: Response) => {
+    res.json({ rules: await store.listRules() });
+  });
+
+  app.post("/api/v1/dictionary", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      pattern: z.string().min(1).max(100),
+      replacement: z.string().min(1).max(200),
+      isRegex: z.boolean().optional().default(false),
+      caseSensitive: z.boolean().optional().default(false),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "pattern va replacement kiriting." });
+      return;
+    }
+    const rec = { id: randomUUID(), ...parsed.data, createdAt: new Date().toISOString() };
+    await store.saveRule(rec);
+    res.status(201).json(rec);
+  });
+
+  app.delete("/api/v1/dictionary/:id", authMw, async (req: Request, res: Response) => {
+    const ok = await store.deleteRule(String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Topilmadi." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // === API Keys & Audit (Admin Session Only) ===
+  app.get("/api/v1/keys", requireAdminSession(), async (_req: Request, res: Response) => {
+    const keys = await store.listApiKeys();
+    res.json({
+      keys: keys.map(({ keyHash: _hash, ...safe }) => safe),
+    });
+  });
+
+  app.post("/api/v1/keys", requireAdminSession(), async (req: Request, res: Response) => {
+    const name = String(req.body?.name || "ChatGPT / API").trim().slice(0, 60);
+    const created = generateApiKey();
+    const rec = {
+      id: randomUUID(),
+      name,
+      prefix: created.prefix,
+      keyHash: created.hash,
+      createdAt: new Date().toISOString(),
+    };
+    await store.saveApiKey(rec);
+    res.status(201).json({ id: rec.id, name: rec.name, prefix: rec.prefix, apiKey: created.raw });
+  });
+
+  app.delete("/api/v1/keys/:id", requireAdminSession(), async (req: Request, res: Response) => {
+    const ok = await store.deleteApiKey(String(req.params.id));
+    res.status(ok ? 200 : 404).json({ ok });
+  });
+
+  app.get("/api/v1/audit", requireAdminSession(), async (_req: Request, res: Response) => {
+    res.json({ logs: await store.listAuditLogs(60) });
+  });
+
+  // === Signed Audio Streaming (HTTP Range qo'llab-quvvatlanadi) ===
+  app.get("/api/audio/:id", async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const token = typeof req.query.token === "string" ? req.query.token : undefined;
+    const validSigned = verifyAudioToken(id, token);
+    if (!validSigned) {
+      const auth = await new Promise<boolean>((resolve) => {
+        requireAuth(store)(req, { status: () => ({ json: () => resolve(false) }) } as unknown as Response, () =>
+          resolve(true)
+        );
+      });
+      if (!auth) {
+        res.status(401).json({ error: "Audio havola yaroqsiz." });
+        return;
+      }
+    }
+
+    const record = await store.getGeneration(id);
+    if (!record) {
+      res.status(404).json({ error: "Audio topilmadi." });
+      return;
+    }
+
+    const buffer = await storage.get(record.storageKey);
+    if (!buffer) {
+      res.status(404).json({ error: "Audio fayli saqlash joyida topilmadi." });
+      return;
+    }
+
+    res.setHeader("Content-Type", record.mimeType);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Cache-Control", "public, max-age=604800");
+    if (req.query.download === "1") {
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="ovozlab-${record.id.slice(0, 8)}.${record.format}"`
+      );
+    }
+
+    const range = req.headers.range;
+    if (range) {
+      const match = range.match(/bytes=(\d*)-(\d*)/);
+      if (match) {
+        const start = match[1] ? Number(match[1]) : 0;
+        const end = match[2] ? Math.min(Number(match[2]), buffer.length - 1) : buffer.length - 1;
+        if (start <= end && start < buffer.length) {
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${buffer.length}`);
+          res.setHeader("Content-Length", String(end - start + 1));
+          res.end(buffer.subarray(start, end + 1));
+          return;
+        }
+      }
+    }
+
+    res.setHeader("Content-Length", String(buffer.length));
+    res.end(buffer);
+  });
+
+  // Reference audio endpoint (HF ZeroGPU Space klonlangan ovozni yuklab olishi uchun)
+  app.get("/api/voice-ref/:id", async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const token = typeof req.query.token === "string" ? req.query.token : undefined;
+    if (!verifyAudioToken(`ref:${id}`, token)) {
+      res.status(401).json({ error: "Noto‘g‘ri token." });
+      return;
+    }
+    const voice = await store.getCustomVoice(id);
+    if (!voice) {
+      res.status(404).json({ error: "Topilmadi." });
+      return;
+    }
+    const buf = await storage.get(voice.referenceStorageKey);
+    if (!buf) {
+      res.status(404).json({ error: "Fayl topilmadi." });
+      return;
+    }
+    res.setHeader("Content-Type", "audio/wav");
+    res.end(buf);
+  });
+}

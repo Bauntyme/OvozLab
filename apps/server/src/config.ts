@@ -1,0 +1,63 @@
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import dotenv from "dotenv";
+import type { ProviderConfig, ProviderId } from "@ovozlab/tts-core";
+
+dotenv.config({ path: resolve(process.cwd(), "../../.env") });
+dotenv.config({ path: resolve(process.cwd(), ".env") });
+
+const isProd = process.env.NODE_ENV === "production";
+
+function parseProviderId(raw?: string): ProviderId {
+  if (raw === "hf_space" || raw === "edge_tts" || raw === "elevenlabs" || raw === "auto") {
+    return raw;
+  }
+  return "auto";
+}
+
+const sessionSecret =
+  process.env.SESSION_SECRET?.trim() && process.env.SESSION_SECRET.trim().length >= 16
+    ? process.env.SESSION_SECRET.trim()
+    : randomBytes(32).toString("hex");
+
+export const appConfig = {
+  isProd,
+  port: Number(process.env.PORT || 3000),
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`)
+    .trim()
+    .replace(/\/+$/, ""),
+  adminUsername: (process.env.ADMIN_USERNAME || "admin").trim(),
+  adminPassword: process.env.ADMIN_PASSWORD || (isProd ? "" : "ovozlab123"),
+  sessionSecret,
+  databaseUrl: process.env.DATABASE_URL?.trim() || "",
+  storageDir: resolve(process.env.STORAGE_DIR || resolve(process.cwd(), "../../storage")),
+  audioTtlDays: Math.max(0, Number(process.env.AUDIO_TTL_DAYS || 30)),
+  r2: {
+    endpoint: process.env.R2_ENDPOINT?.trim() || "",
+    accessKeyId: process.env.R2_ACCESS_KEY_ID?.trim() || "",
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY?.trim() || "",
+    bucket: process.env.R2_BUCKET?.trim() || "",
+    publicBaseUrl: (process.env.R2_PUBLIC_BASE_URL?.trim() || "").replace(/\/+$/, ""),
+  },
+  provider: {
+    defaultProvider: parseProviderId(process.env.DEFAULT_PROVIDER),
+    enableEdgeTts: process.env.ENABLE_EDGE_TTS !== "false",
+    edgeTtsPython: process.env.EDGE_TTS_PYTHON?.trim() || "python3",
+    hfSpaceUrl: process.env.HF_SPACE_URL?.trim() || undefined,
+    hfToken: process.env.HF_TOKEN?.trim() || undefined,
+    hfSpaceApiSecret: process.env.HF_SPACE_API_SECRET?.trim() || undefined,
+    elevenLabsApiKey: process.env.ELEVENLABS_API_KEY?.trim() || undefined,
+    ffmpegPath: process.env.FFMPEG_PATH?.trim() || "ffmpeg",
+  } satisfies ProviderConfig,
+};
+
+if (isProd && !appConfig.adminPassword) {
+  console.warn(
+    "[OvozLab] OGOHLANTIRISH: Production'da ADMIN_PASSWORD o'rnatilmagan! Render Environment'ga qo'shing."
+  );
+}
+if (!process.env.SESSION_SECRET) {
+  console.warn(
+    "[OvozLab] SESSION_SECRET berilmagan — vaqtinchalik random secret yaratildi (redeploy'da sessionlar tugaydi)."
+  );
+}

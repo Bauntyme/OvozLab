@@ -1,0 +1,48 @@
+export type Lang = "uz" | "en";
+
+export const STRINGS = {
+  uz: {
+    brand: "OvozLab",
+    subtitle: "O‘zbekcha Neural TTS",
+    nav: {
+      studio: "Studio",
+      dialogue: "Dialog",
+      voices: "Ovozlar",
+      dictionary: "Lug‘at",
+      history: "Tarix",
+      integrations: "ChatGPT MCP",
+      logout: "Chiqish",
+    },
+    female: "Qiz bola / Ayol",
+    male: "O‘g‘il bola / Erkak",
+    cloned: "Klonlangan",
+    all: "Hammasi",
+    generate: "Ovoz yaratish",
+    generating: "Tayyorlanmoqda...",
+    previewNorm: "Qanday o‘qiydi?",
+    sampleBtn: "Murakkab gap namunasi",
+    download: "Yuklab olish",
+  },
+  en: {
+    brand: "OvozLab",
+    subtitle: "Uzbek Neural TTS",
+    nav: {
+      studio: "Studio",
+      dialogue: "Dialogue",
+      voices: "Voices",
+      dictionary: "Dictionary",
+      history: "History",
+      integrations: "ChatGPT MCP",
+      logout: "Sign out",
+    },
+    female: "Female",
+    male: "Male",
+    cloned: "Cloned",
+    all: "All",
+    generate: "Generate speech",
+    generating: "Generating...",
+    previewNorm: "How will it read?",
+    sampleBtn: "Complex Uzbek sample",
+    download: "Download",
+  },
+} as const;

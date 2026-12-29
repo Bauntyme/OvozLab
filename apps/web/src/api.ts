@@ -1,0 +1,155 @@
+import type {
+  ApiKeyItem,
+  AudioFormat,
+  AuditLogItem,
+  GenerationItem,
+  NormalizeResult,
+  ProviderId,
+  ProvidersResponse,
+  RuleItem,
+  VoiceInfo,
+} from "./types";
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+
+  if (!res.ok) {
+    let message = `Xato (${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) message = data.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: () => req<{ authenticated: boolean; actor?: string }>("/api/auth/me"),
+  login: (password: string) =>
+    req<{ ok: boolean; username: string }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  logout: () => req<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+
+  providers: () => req<ProvidersResponse>("/api/v1/providers"),
+  voices: () => req<{ voices: VoiceInfo[] }>("/api/v1/voices"),
+  cloneVoice: (form: FormData) =>
+    req<{ ok: boolean; id: string; name: string }>("/api/v1/voices/clone", {
+      method: "POST",
+      body: form,
+    }),
+  deleteVoice: (id: string) =>
+    req<{ ok: boolean }>(`/api/v1/voices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  normalize: (text: string, scriptMode: "auto" | "latin" | "cyrillic" = "auto", pauseScale = 1) =>
+    req<NormalizeResult>("/api/v1/normalize", {
+      method: "POST",
+      body: JSON.stringify({ text, scriptMode, pauseScale }),
+    }),
+
+  synthesize: (payload: {
+    text: string;
+    voiceId: string;
+    provider: ProviderId;
+    model?: string;
+    emotion: string;
+    speed: number;
+    stability?: number;
+    similarityBoost?: number;
+    format: AudioFormat;
+    normalizeText: boolean;
+    scriptMode: "auto" | "latin" | "cyrillic";
+    pauseScale: number;
+  }) =>
+    req<GenerationItem>("/api/v1/tts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  dialogue: (payload: {
+    lines: Array<{
+      speaker?: string;
+      voiceId: string;
+      text: string;
+      emotion?: string;
+      pauseAfterMs?: number;
+    }>;
+    provider: ProviderId;
+    model?: string;
+    format: AudioFormat;
+    speed: number;
+  }) =>
+    req<GenerationItem>("/api/v1/dialogue", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  history: (search = "") =>
+    req<{ items: GenerationItem[] }>(
+      `/api/v1/history?limit=60${search ? `&search=${encodeURIComponent(search)}` : ""}`
+    ),
+  deleteHistory: (id: string) =>
+    req<{ ok: boolean }>(`/api/v1/history/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  dictionary: () => req<{ rules: RuleItem[] }>("/api/v1/dictionary"),
+  addRule: (payload: { pattern: string; replacement: string; caseSensitive?: boolean }) =>
+    req<RuleItem>("/api/v1/dictionary", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteRule: (id: string) =>
+    req<{ ok: boolean }>(`/api/v1/dictionary/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  keys: () => req<{ keys: ApiKeyItem[] }>("/api/v1/keys"),
+  createKey: (name: string) =>
+    req<{ id: string; name: string; prefix: string; apiKey: string }>("/api/v1/keys", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  deleteKey: (id: string) =>
+    req<{ ok: boolean }>(`/api/v1/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  audit: () => req<{ logs: AuditLogItem[] }>("/api/v1/audit"),
+};
+
+/** Tezkor client-side Kirill -> Lotin (editor tugmasi uchun) */
+export function quickCyrToLat(input: string): string {
+  const map: Record<string, string> = {
+    а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z",
+    и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r",
+    с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "s", ч: "ch", ш: "sh", ъ: "’",
+    ь: "", э: "e", ю: "yu", я: "ya", ў: "o‘", қ: "q", ғ: "g‘", ҳ: "h",
+  };
+  return Array.from(input)
+    .map((ch, i, arr) => {
+      const lower = ch.toLowerCase();
+      if (lower === "е" && (i === 0 || !/[\u0400-\u04FF]/.test(arr[i - 1]))) {
+        return ch === ch.toUpperCase() ? "Ye" : "ye";
+      }
+      const m = map[lower];
+      if (!m) return ch;
+      if (ch === ch.toUpperCase() && ch !== lower) {
+        return m.charAt(0).toUpperCase() + m.slice(1);
+      }
+      return m;
+    })
+    .join("");
+}
+
+export function formatDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${min}:${String(sec).padStart(2, "0")}`;
+}

@@ -1,0 +1,8 @@
+gradio>=5.16.0
+spaces>=0.31.0
+torch>=2.4.0
+torchaudio>=2.4.0
+soundfile>=0.12.1
+huggingface_hub>=0.26.0
+edge-tts>=7.0.0
+numpy>=1.26.0

@@ -1,0 +1,27 @@
+{
+  "name": "ovozlab",
+  "private": true,
+  "version": "1.0.0",
+  "description": "OvozLab — O'zbekcha Neural TTS Studio + Render + ChatGPT MCP + Hugging Face ZeroGPU",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace=@ovozlab/server",
+    "dev:web": "npm run dev --workspace=@ovozlab/web",
+    "build": "npm run build --workspace=@ovozlab/uzbek-nlp && npm run build --workspace=@ovozlab/tts-core && npm run build --workspace=@ovozlab/web && npm run build --workspace=@ovozlab/server",
+    "start": "npm run start --workspace=@ovozlab/server",
+    "typecheck": "npm run typecheck --workspace=@ovozlab/uzbek-nlp && npm run typecheck --workspace=@ovozlab/tts-core && npm run typecheck --workspace=@ovozlab/server && npm run typecheck --workspace=@ovozlab/web",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
