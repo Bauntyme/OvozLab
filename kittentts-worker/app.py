@@ -24,6 +24,7 @@ API_SECRET = (os.getenv("KITTENTTS_API_SECRET") or os.getenv("HF_SPACE_API_SECRE
 GRADIO_SHARE = os.getenv("GRADIO_SHARE", "1").strip() in ("1", "true", "yes")
 PORT = int(os.getenv("PORT", "7861"))
 WEIGHTS = os.getenv("KITTENTTS_WEIGHTS", "packed").strip() or "packed"
+DECODER = os.getenv("KITTENTTS_DECODER", "default").strip() or "default"
 
 OUT_DIR = Path(tempfile.gettempdir()) / "ovozlab_kittentts_outputs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -41,10 +42,10 @@ EXCLUDED_PREFIXES = (
     "Spanish",
 )
 
-print(f"[OvozLab KittenTTS] KittenML/kitten-tts-2 yuklanmoqda (weights={WEIGHTS})...")
+print(f"[OvozLab KittenTTS] KittenML/kitten-tts-2 yuklanmoqda (weights={WEIGHTS}, decoder={DECODER})...")
 from kittenml import KittenTTS
 
-MODEL = KittenTTS("KittenML/kitten-tts-2", weights=WEIGHTS)
+MODEL = KittenTTS("KittenML/kitten-tts-2", weights=WEIGHTS, decoder=DECODER)
 SAMPLE_RATE = int(getattr(MODEL, "sample_rate", 24000))
 AVAILABLE_VOICES = sorted(
     v for v in getattr(MODEL, "available_voices", []) if not v.startswith(EXCLUDED_PREFIXES)
