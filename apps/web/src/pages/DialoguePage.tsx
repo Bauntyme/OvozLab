@@ -33,7 +33,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       id: "2",
       speaker: "Laylo",
       voiceId: defaultFemale,
-      text: "Gapiring v2 o‘zbekcha jiddiy diktor, Navoiy TTS GPU klonlash, KittenTTS 2 esa boshqa tillar uchun.",
+      text: "Gapiring v2 o‘zbekcha jiddiy diktor, Navoiy TTS GPU esa hissiyot va ovoz klonlash uchun.",
       pauseAfterMs: 450,
     },
   ]);
@@ -152,13 +152,6 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
                   {voices.filter((v) => v.provider === "hf_space").map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="KittenTTS 2 — Boshqa tillar">
-                  {voices.filter((v) => v.provider === "kittentts").map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.languages[0]?.toUpperCase()})
                     </option>
                   ))}
                 </optgroup>

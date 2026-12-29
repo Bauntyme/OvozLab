@@ -66,7 +66,7 @@ export async function runAndPersistSynthesis(params: {
   actor: string;
   text: string;
   voiceId: string;
-  provider?: "auto" | "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
+  provider?: "auto" | "gapiring" | "hf_space" | "elevenlabs";
   model?: string;
   emotion?:
     | "neutral"
@@ -184,12 +184,12 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "list_voices",
-    "OvozLab ovozlarini 3 ta alohida katalog bo'yicha qaytaradi: gapiring_uz (o'zbekcha 24/7 CPU — jiddiy diktor gp-m1-news, gp-m1-book, gp-f1-news...), navoiy_uz (o'zbekcha GPU — hf-nilufar, hf-sevara, hf-davron, hf-umid) va kittentts (boshqa tillar: EN, RU, TR, AR, FR, IT, NL — kt-*).",
+    "OvozLab ovozlarini 2 ta alohida o'zbekcha katalog bo'yicha qaytaradi: gapiring_uz (24/7 CPU — jiddiy diktor gp-m1-news, gp-m1-book, gp-f1-news...) va navoiy_uz (GPU — hf-nilufar, hf-sevara, hf-davron, hf-umid + klon).",
     {
       gender: z.enum(["female", "male"]).optional().describe("female = qiz bola/ayol, male = o'g'il bola/erkak"),
-      provider: z.enum(["gapiring", "hf_space", "kittentts", "elevenlabs"]).optional(),
-      catalog: z.enum(["gapiring_uz", "navoiy_uz", "kittentts", "elevenlabs"]).optional(),
-      language: z.string().optional().describe("Masalan: uz, en, ru, tr, ar, fr, it, nl"),
+      provider: z.enum(["gapiring", "hf_space", "elevenlabs"]).optional(),
+      catalog: z.enum(["gapiring_uz", "navoiy_uz", "elevenlabs"]).optional(),
+      language: z.string().optional().describe("Masalan: uz"),
     },
     async ({ gender, provider, catalog, language }) => {
       let voices = await getAllVoices(store, baseUrl, userId);
@@ -252,11 +252,11 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "Matnni tiniq audio faylga aylantiradi. 3 ta alohida katalog: 1) O'zbekcha 24/7 jiddiy/diktor uchun Gapiring v2 (provider='gapiring': gp-m1-news, gp-m1-book, gp-m1-article, gp-f1-news, gp-f1-book...); 2) O'zbekcha GPU/klon uchun Navoiy TTS (provider='hf_space': hf-nilufar, hf-sevara, hf-davron, hf-umid); 3) Boshqa tillar (EN/RU/TR/AR/FR/IT/NL) uchun KittenTTS 2 (provider='kittentts': kt-*).",
+    "O'zbekcha matnni tiniq audio faylga aylantiradi. 2 ta alohida katalog: 1) 24/7 jiddiy/diktor uchun Gapiring v2 (provider='gapiring': gp-m1-news, gp-m1-book, gp-m1-article, gp-f1-news, gp-f1-book...); 2) GPU/hissiyot/klon uchun Navoiy TTS (provider='hf_space': hf-nilufar, hf-sevara, hf-davron, hf-umid).",
     {
       text: z.string().min(1).max(50000),
       voiceId: z.string().optional().default("gp-m1-news"),
-      provider: z.enum(["auto", "gapiring", "hf_space", "kittentts", "elevenlabs"]).optional().default("auto"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -320,7 +320,7 @@ export function createOvozLabMcpServer(
         )
         .min(1)
         .max(40),
-      provider: z.enum(["auto", "gapiring", "hf_space", "kittentts", "elevenlabs"]).optional().default("auto"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
@@ -492,7 +492,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "provider_health",
-    "Ulangan TTS provayderlar (Gapiring v2 CPU, Navoiy TTS GPU, KittenTTS 2, ElevenLabs) holatini ko'rsatadi.",
+    "Ulangan TTS provayderlar (Gapiring v2 CPU, Navoiy TTS GPU, ElevenLabs) holatini ko'rsatadi.",
     {},
     async () => {
       return {

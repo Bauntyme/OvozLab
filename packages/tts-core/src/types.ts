@@ -1,8 +1,8 @@
 import type { EmotionKey, PronunciationRule } from "@ovozlab/uzbek-nlp";
 
-export type ProviderId = "auto" | "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
-export type ResolvedProviderId = "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
-export type VoiceCatalogId = "gapiring_uz" | "navoiy_uz" | "kittentts" | "elevenlabs";
+export type ProviderId = "auto" | "gapiring" | "hf_space" | "elevenlabs";
+export type ResolvedProviderId = "gapiring" | "hf_space" | "elevenlabs";
+export type VoiceCatalogId = "gapiring_uz" | "navoiy_uz" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 
@@ -92,8 +92,6 @@ export interface ProviderConfig {
   hfSpaceUrl?: string;
   hfToken?: string;
   hfSpaceApiSecret?: string;
-  kittenTtsUrl?: string;
-  kittenTtsApiSecret?: string;
   elevenLabsApiKey?: string;
   ffmpegPath?: string;
 }

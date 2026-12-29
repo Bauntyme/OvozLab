@@ -50,11 +50,9 @@ export function VoiceCard({ voice, selected, onSelect, actionSlot }: VoiceCardPr
             ? "Cloned · GPU"
             : voice.provider === "gapiring"
               ? "Gapiring · 24/7 CPU"
-              : voice.provider === "kittentts"
-                ? "KittenTTS 2"
-                : voice.provider === "hf_space"
-                  ? "Navoiy GPU"
-                  : "ElevenLabs"}
+              : voice.provider === "hf_space"
+                ? "Navoiy GPU"
+                : "ElevenLabs"}
         </span>
         <span>{voice.languages.join(" / ")}</span>
       </div>

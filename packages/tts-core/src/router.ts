@@ -4,7 +4,6 @@ import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
 import { synthesizeWithGapiring } from "./providers/gapiring.js";
 import { synthesizeWithHfSpace } from "./providers/hf-space.js";
-import { synthesizeWithKittenTts } from "./providers/kittentts.js";
 import {
   FORMAT_META,
   type AudioFormat,
@@ -76,15 +75,6 @@ export function getProviderStatuses(config: ProviderConfig): ProviderStatus[] {
       supportsEmotions: true,
     },
     {
-      id: "kittentts",
-      name: "KittenTTS 2 (Boshqa tillar)",
-      configured: Boolean(config.kittenTtsUrl?.trim()),
-      descriptionUz: "Alohida ko‘p tilli katalog: EN, RU, TR, AR, FR, IT, NL tillarida 42 ta ovoz, hissiyot va klonlash.",
-      costLabelUz: "Bepul GPU (alohida)",
-      supportsCloning: true,
-      supportsEmotions: true,
-    },
-    {
       id: "elevenlabs",
       name: "ElevenLabs Official API",
       configured: Boolean(config.elevenLabsApiKey?.trim()),
@@ -104,11 +94,6 @@ export function resolveProvider(
   const raw = requested === "edge_tts" ? "hf_space" : requested;
 
   // Har bir katalog qat'iy o'z provayderiga bog'lanadi (aralashib ketmaydi!)
-  if (raw === "kittentts" || voice.provider === "kittentts") {
-    if (config.kittenTtsUrl?.trim()) return "kittentts";
-    throw new Error("KITTENTTS_URL sozlanmagan. KittenTTS 2 worker havolasini Render Environment'ga qo\u2018ying.");
-  }
-
   if (raw === "gapiring" || voice.provider === "gapiring") {
     if (config.gapiringEnabled !== false) return "gapiring";
     throw new Error("Gapiring v2 o\u2018chirilgan.");
@@ -194,53 +179,6 @@ export async function synthesizeSpeech(
       modelUsed: `gapiring-v2-${config.gapiringModel || "edge"}`,
       voiceId: gpVoice.id,
       voiceName: gpVoice.name,
-      fallbackUsed: false,
-      cacheKey,
-      fromCache: false,
-    };
-  }
-
-  // === KittenTTS 2 (EN/RU/TR/AR/FR/IT/NL) ===
-  if (targetProvider === "kittentts") {
-    const ktVoice =
-      voice.provider === "kittentts"
-        ? voice
-        : availableVoices.find((v) => v.provider === "kittentts") ?? voice;
-
-    const cacheKey = computeCacheKey({
-      text: rawText,
-      voiceId: ktVoice.id,
-      provider: "kittentts",
-      emotion: req.emotion,
-      speed,
-      format,
-    });
-
-    const res = await synthesizeWithKittenTts({
-      text: rawText,
-      voice: ktVoice,
-      emotion: req.emotion ?? "neutral",
-      speed,
-      config,
-      referenceAudioUrl: req.referenceAudioUrl,
-    });
-    const mastered = await stitchAndMasterAudio(
-      [{ buffer: res.buffer, ext: res.ext, pauseAfterMs: 0 }],
-      format,
-      config.ffmpegPath || "ffmpeg"
-    );
-    return {
-      audioBuffer: mastered.buffer,
-      format,
-      mimeType: FORMAT_META[format].mimeType,
-      durationMs: mastered.durationMs,
-      normalizedText: rawText,
-      chunkCount: 1,
-      charCount: rawText.length,
-      providerUsed: "kittentts",
-      modelUsed: "kitten-tts-2",
-      voiceId: ktVoice.id,
-      voiceName: ktVoice.name,
       fallbackUsed: false,
       cacheKey,
       fromCache: false,

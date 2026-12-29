@@ -47,11 +47,6 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     expect(voices.body.voices.every((v: { gender: string }) => v.gender === "female")).toBe(true);
     expect(voices.body.voices.every((v: { provider: string }) => v.provider === "hf_space")).toBe(true);
 
-    const ktVoices = await agent.get("/api/v1/voices?catalog=kittentts");
-    expect(ktVoices.status).toBe(200);
-    expect(ktVoices.body.voices.length).toBeGreaterThanOrEqual(35);
-    expect(ktVoices.body.voices.every((v: { provider: string }) => v.provider === "kittentts")).toBe(true);
-
     const keyRes = await agent.post("/api/v1/keys").send({ name: "Test ChatGPT" });
     expect(keyRes.status).toBe(201);
     const apiKey = keyRes.body.apiKey as string;

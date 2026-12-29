@@ -1,6 +1,6 @@
-export type ProviderId = "auto" | "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
-export type ResolvedProviderId = "gapiring" | "hf_space" | "kittentts" | "elevenlabs";
-export type VoiceCatalogId = "gapiring_uz" | "navoiy_uz" | "kittentts" | "elevenlabs";
+export type ProviderId = "auto" | "gapiring" | "hf_space" | "elevenlabs";
+export type ResolvedProviderId = "gapiring" | "hf_space" | "elevenlabs";
+export type VoiceCatalogId = "gapiring_uz" | "navoiy_uz" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 

@@ -31,9 +31,9 @@ ENV HF_HOME=/app/hf_cache \
     HF_HUB_DISABLE_TELEMETRY=1
 
 RUN python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip "gapiring==0.2.1" \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip "tokenizers>=0.20,<0.23" "gapiring==0.2.1" \
     && mkdir -p /app/hf_cache \
-    && /opt/venv/bin/python -c "from gapiring import Gapiring; Gapiring('edge', threads=1)"
+    && /opt/venv/bin/python -c "from gapiring import Gapiring; t = Gapiring('edge', threads=1); d = t.save('/tmp/gapiring_smoke.wav', 'Assalomu alaykum.', voice='m1', role='narrator', manner='news', serious=True); assert d > 0.3, f'Bad smoke dur: {d}'; import os; os.remove('/tmp/gapiring_smoke.wav'); print('GAPIRING_SMOKE_OK', round(d, 2))"
 
 ENV NODE_ENV=production \
     PORT=3000 \

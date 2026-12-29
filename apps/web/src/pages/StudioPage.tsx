@@ -42,8 +42,7 @@ export function StudioPage({
     "Assalomu alaykum! Men OvozLab — o‘zbek tilida tiniq, ravon va tabiiy gapiruvchi ovoz studiyasiman."
   );
   const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "gp-m1-news");
-  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "kittentts">("gapiring_uz");
-  const [langFilter, setLangFilter] = useState<string>("all");
+  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz">("gapiring_uz");
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
   const [provider, setProvider] = useState<ProviderId>("auto");
   const [model, setModel] = useState("eleven_v4");
@@ -60,10 +59,7 @@ export function StudioPage({
   const [error, setError] = useState("");
 
   const filteredVoices = voices.filter((v) => {
-    if (catalog === "kittentts") {
-      if (v.provider !== "kittentts") return false;
-      if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
-    } else if (catalog === "navoiy_uz") {
+    if (catalog === "navoiy_uz") {
       if (v.provider !== "hf_space") return false;
     } else {
       if (v.provider !== "gapiring") return false;
@@ -72,19 +68,14 @@ export function StudioPage({
   });
   const selectedVoice = voices.find((v) => v.id === voiceId) ?? filteredVoices[0] ?? voices[0];
 
-  const switchCatalog = (next: "gapiring_uz" | "navoiy_uz" | "kittentts") => {
+  const switchCatalog = (next: "gapiring_uz" | "navoiy_uz") => {
     setCatalog(next);
-    setLangFilter("all");
     const first = voices.find((v) =>
-      next === "kittentts"
-        ? v.provider === "kittentts"
-        : next === "navoiy_uz"
-          ? v.provider === "hf_space"
-          : v.provider === "gapiring"
+      next === "navoiy_uz" ? v.provider === "hf_space" : v.provider === "gapiring"
     );
     if (first) setVoiceId(first.id);
-    setProvider(next === "kittentts" ? "kittentts" : next === "navoiy_uz" ? "hf_space" : "gapiring");
-    setNormalizeText(next !== "kittentts");
+    setProvider(next === "navoiy_uz" ? "hf_space" : "gapiring");
+    setNormalizeText(true);
     setEmotion(next === "gapiring_uz" ? "serious" : "warm");
   };
 
@@ -133,7 +124,6 @@ export function StudioPage({
 
   const hasGp = providers.some((p) => p.id === "gapiring" && p.configured);
   const hasHf = providers.some((p) => p.id === "hf_space" && p.configured);
-  const hasKt = providers.some((p) => p.id === "kittentts" && p.configured);
   const hasEl = providers.some((p) => p.id === "elevenlabs" && p.configured);
   const estSec = Math.max(1, Math.round(text.length / 13.5));
 
@@ -147,7 +137,7 @@ export function StudioPage({
           </h1>
           <span className="hidden sm:inline text-zinc-700">/</span>
           <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-[0.06em] text-zinc-400">
-            {catalog === "gapiring_uz" ? "Gapiring UZ" : catalog === "navoiy_uz" ? "Navoiy UZ" : "KittenTTS 2"}
+            {catalog === "gapiring_uz" ? "Gapiring UZ" : "Navoiy UZ"}
           </span>
           <span className="hidden sm:inline text-zinc-700">/</span>
           <span className="hidden sm:inline text-[12px] text-zinc-500 truncate">
@@ -301,14 +291,13 @@ export function StudioPage({
         <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.07] bg-[#0E0E10] overflow-y-auto divide-y divide-white/[0.06]">
           {/* Section: Voice */}
           <div className="p-5 space-y-3">
-            {/* 3-Catalog Switcher */}
+            {/* 2-Catalog Switcher */}
             <div className="space-y-1.5">
-              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[10.5px]">
+              <div className="grid grid-cols-2 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[11px]">
                 {(
                   [
-                    ["gapiring_uz", "Gapiring"],
-                    ["navoiy_uz", "Navoiy"],
-                    ["kittentts", "Kitten 2"],
+                    ["gapiring_uz", "Gapiring (24/7)"],
+                    ["navoiy_uz", "Navoiy (GPU)"],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -327,29 +316,9 @@ export function StudioPage({
               <div className="text-[10.5px] font-mono text-zinc-500 px-0.5">
                 {catalog === "gapiring_uz"
                   ? "O‘zbekcha · 24/7 CPU · Jiddiy diktor"
-                  : catalog === "navoiy_uz"
-                    ? "O‘zbekcha · GPU · Hissiyot & klon"
-                    : "Boshqa tillar: EN / RU / TR / AR / FR / IT / NL"}
+                  : "O‘zbekcha · GPU · Hissiyot & klon"}
               </div>
             </div>
-
-            {catalog === "kittentts" && (
-              <div className="flex flex-wrap gap-1">
-                {(["all", "en", "ru", "tr", "ar", "fr", "it", "nl"] as const).map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => setLangFilter(l)}
-                    className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer transition ${
-                      langFilter === l
-                        ? "border-white/25 bg-white/[0.1] text-white"
-                        : "border-white/[0.06] text-zinc-500 hover:text-zinc-300"
-                    }`}
-                  >
-                    {l === "all" ? "ALL" : l}
-                  </button>
-                ))}
-              </div>
-            )}
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.08em] text-zinc-500">
@@ -507,7 +476,6 @@ export function StudioPage({
                   <option value="auto">Avto</option>
                   <option value="gapiring">Gapiring {hasGp ? "●" : "○"}</option>
                   <option value="hf_space">Navoiy {hasHf ? "●" : "○"}</option>
-                  <option value="kittentts">KittenTTS {hasKt ? "●" : "○"}</option>
                   <option value="elevenlabs">11Labs {hasEl ? "●" : "○"}</option>
                 </select>
               </div>

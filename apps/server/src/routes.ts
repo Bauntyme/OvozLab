@@ -58,7 +58,6 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       googleAuthEnabled: isGoogleAuthEnabled(),
       gapiringEnabled: appConfig.provider.gapiringEnabled !== false,
       hfSpaceConfigured: Boolean(appConfig.provider.hfSpaceUrl),
-      kittenTtsConfigured: Boolean(appConfig.provider.kittenTtsUrl),
       elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
     });
   });
@@ -337,7 +336,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       text: z.string().min(1).max(60000),
       voiceId: z.string().optional().default("gp-m1-news"),
       provider: z
-        .enum(["auto", "gapiring", "hf_space", "kittentts", "elevenlabs"])
+        .enum(["auto", "gapiring", "hf_space", "elevenlabs"])
         .optional()
         .default("auto"),
       model: z.string().optional(),
@@ -396,7 +395,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         )
         .min(1)
         .max(50),
-      provider: z.enum(["auto", "gapiring", "hf_space", "kittentts", "elevenlabs"]).optional().default("auto"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
       model: z.string().optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),

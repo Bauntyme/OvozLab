@@ -11,8 +11,7 @@ interface VoicesPageProps {
 }
 
 export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
-  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "kittentts" | "cloned">("gapiring_uz");
-  const [langFilter, setLangFilter] = useState<string>("all");
+  const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "cloned">("gapiring_uz");
   const [filter, setFilter] = useState<"all" | "female" | "male">("all");
   const [testingId, setTestingId] = useState<string | null>(null);
   const [previewAudio, setPreviewAudio] = useState<GenerationItem | null>(null);
@@ -25,14 +24,9 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState("");
 
-  const KT_LANGS = ["all", "en", "ru", "tr", "ar", "fr", "it", "nl"] as const;
-
   const filtered = voices.filter((v) => {
     if (catalog === "cloned") {
       if (!v.isCloned) return false;
-    } else if (catalog === "kittentts") {
-      if (v.provider !== "kittentts") return false;
-      if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
     } else if (catalog === "navoiy_uz") {
       if (v.provider !== "hf_space" || v.isCloned) return false;
     } else {
@@ -49,19 +43,9 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         ? "Assalomu alaykum. Bugun O‘zbekiston bo‘ylab eng muhim yangiliklar va texnologik loyihalarni ko‘rib chiqamiz."
         : "Assalomu alaykum. OvozLab studiyasi orqali o‘zbek tilida tiniq va jiddiy nutq yaratishingiz mumkin.";
     }
-    if (voice.provider !== "kittentts") {
-      return voice.gender === "female"
-        ? `Salom! Mening ismim ${voice.name.split(" ")[0]}. Men o‘zbek tilida tiniq gapiraman.`
-        : `Assalomu alaykum! Men ${voice.name.split(" ")[0]}. OvozLab bilan matnni nutqqa aylantiring.`;
-    }
-    const lang = voice.languages[0];
-    if (lang === "ru") return "Привет! Добро пожаловать в студию OvozLab.";
-    if (lang === "tr") return "Merhaba! OvozLab stüdyosuna hoş geldiniz.";
-    if (lang === "ar") return "مرحباً بكم في استوديو OvozLab.";
-    if (lang === "fr") return "Bonjour ! Bienvenue dans le studio OvozLab.";
-    if (lang === "it") return "Ciao! Benvenuti nello studio OvozLab.";
-    if (lang === "nl") return "Hallo! Welkom bij OvozLab studio.";
-    return "Hello! Welcome to OvozLab powered by KittenTTS 2.";
+    return voice.gender === "female"
+      ? `Salom! Mening ismim ${voice.name.split(" ")[0]}. Men o‘zbek tilida tiniq gapiraman.`
+      : `Assalomu alaykum! Men ${voice.name.split(" ")[0]}. OvozLab bilan matnni nutqqa aylantiring.`;
   };
 
   const testVoice = async (voice: VoiceInfo) => {
@@ -75,7 +59,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         emotion: voice.provider === "gapiring" ? "serious" : "warm",
         speed: 1.0,
         format: "mp3",
-        normalizeText: voice.provider !== "kittentts",
+        normalizeText: true,
         scriptMode: "auto",
         pauseScale: 1.0,
       });
@@ -121,11 +105,9 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
           <p className="text-[13px] text-zinc-400 mt-1">
             {catalog === "gapiring_uz"
               ? "Gapiring v2 — o‘zbekcha 24/7 CPU katalog (Colab shart emas, jiddiy diktor va audiokitob)"
-              : catalog === "kittentts"
-                ? "KittenTTS 2 — boshqa tillar uchun alohida katalog (EN, RU, TR, AR, FR, IT, NL)"
-                : catalog === "cloned"
-                  ? "Rozilik bilan yuklangan shaxsiy klonlangan ovozlar (Navoiy GPU)"
-                  : "Navoiy TTS GPU — o‘zbekcha hissiyotli va klonlash katalogi"}
+              : catalog === "cloned"
+                ? "Rozilik bilan yuklangan shaxsiy klonlangan ovozlar (Navoiy GPU)"
+                : "Navoiy TTS GPU — o‘zbekcha hissiyotli va klonlash katalogi"}
           </p>
         </div>
 
@@ -133,18 +115,14 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
           <div className="flex flex-wrap bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
             {(
               [
-                ["gapiring_uz", "Gapiring (UZ)"],
-                ["navoiy_uz", "Navoiy (UZ)"],
-                ["kittentts", "KittenTTS 2"],
+                ["gapiring_uz", "Gapiring (24/7)"],
+                ["navoiy_uz", "Navoiy (GPU)"],
                 ["cloned", "Klonlangan"],
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
-                onClick={() => {
-                  setCatalog(id);
-                  setLangFilter("all");
-                }}
+                onClick={() => setCatalog(id)}
                 className={`px-3 py-1 rounded transition cursor-pointer ${
                   catalog === id ? "bg-[#F4F4F5] text-[#09090B] font-medium" : "text-zinc-400 hover:text-white"
                 }`}
@@ -175,24 +153,6 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
           </div>
         </div>
       </div>
-
-      {catalog === "kittentts" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {KT_LANGS.map((l) => (
-            <button
-              key={l}
-              onClick={() => setLangFilter(l)}
-              className={`px-2.5 py-1 rounded-md border text-[11px] font-mono uppercase transition cursor-pointer ${
-                langFilter === l
-                  ? "border-white/25 bg-white/[0.1] text-white"
-                  : "border-white/[0.07] bg-white/[0.02] text-zinc-500 hover:text-zinc-200"
-              }`}
-            >
-              {l === "all" ? "Barchasi" : l}
-            </button>
-          ))}
-        </div>
-      )}
 
       {previewAudio && (
         <div className="rounded-xl border border-white/[0.08] overflow-hidden">
