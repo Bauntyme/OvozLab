@@ -9,7 +9,7 @@ dotenv.config({ path: resolve(process.cwd(), ".env") });
 const isProd = process.env.NODE_ENV === "production";
 
 function parseProviderId(raw?: string): ProviderId {
-  if (raw === "hf_space" || raw === "elevenlabs" || raw === "auto") {
+  if (raw === "hf_space" || raw === "kittentts" || raw === "elevenlabs" || raw === "auto") {
     return raw;
   }
   return "hf_space";
@@ -53,6 +53,11 @@ export const appConfig = {
     hfSpaceUrl: process.env.HF_SPACE_URL?.trim() || undefined,
     hfToken: process.env.HF_TOKEN?.trim() || undefined,
     hfSpaceApiSecret: process.env.HF_SPACE_API_SECRET?.trim() || undefined,
+    kittenTtsUrl: process.env.KITTENTTS_URL?.trim() || undefined,
+    kittenTtsApiSecret:
+      process.env.KITTENTTS_API_SECRET?.trim() ||
+      process.env.HF_SPACE_API_SECRET?.trim() ||
+      undefined,
     elevenLabsApiKey: process.env.ELEVENLABS_API_KEY?.trim() || undefined,
     ffmpegPath: process.env.FFMPEG_PATH?.trim() || "ffmpeg",
   } satisfies ProviderConfig,

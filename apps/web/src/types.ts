@@ -1,5 +1,6 @@
-export type ProviderId = "auto" | "hf_space" | "elevenlabs";
-export type ResolvedProviderId = "hf_space" | "elevenlabs";
+export type ProviderId = "auto" | "hf_space" | "kittentts" | "elevenlabs";
+export type ResolvedProviderId = "hf_space" | "kittentts" | "elevenlabs";
+export type VoiceCatalogId = "navoiy_uz" | "kittentts" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 
@@ -7,6 +8,7 @@ export interface VoiceInfo {
   id: string;
   provider: ResolvedProviderId;
   providerVoiceId: string;
+  catalog?: VoiceCatalogId;
   name: string;
   gender: VoiceGender;
   ageLabelUz: string;

@@ -11,7 +11,9 @@ interface VoicesPageProps {
 }
 
 export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
-  const [filter, setFilter] = useState<"all" | "female" | "male" | "cloned">("all");
+  const [catalog, setCatalog] = useState<"navoiy_uz" | "kittentts" | "cloned">("navoiy_uz");
+  const [langFilter, setLangFilter] = useState<string>("all");
+  const [filter, setFilter] = useState<"all" | "female" | "male">("all");
   const [testingId, setTestingId] = useState<string | null>(null);
   const [previewAudio, setPreviewAudio] = useState<GenerationItem | null>(null);
 
@@ -23,29 +25,50 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState("");
 
+  const KT_LANGS = ["all", "en", "ru", "tr", "ar", "fr", "it", "nl"] as const;
+
   const filtered = voices.filter((v) => {
+    if (catalog === "cloned") {
+      if (!v.isCloned) return false;
+    } else if (catalog === "kittentts") {
+      if (v.provider !== "kittentts") return false;
+      if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
+    } else {
+      if (v.provider === "kittentts" || v.isCloned) return false;
+    }
     if (filter === "female") return v.gender === "female";
     if (filter === "male") return v.gender === "male";
-    if (filter === "cloned") return v.isCloned;
     return true;
   });
+
+  const sampleTextFor = (voice: VoiceInfo): string => {
+    if (voice.provider !== "kittentts") {
+      return voice.gender === "female"
+        ? `Salom! Mening ismim ${voice.name.split(" ")[0]}. Men o‘zbek tilida tiniq gapiraman.`
+        : `Assalomu alaykum! Men ${voice.name.split(" ")[0]}. OvozLab bilan matnni nutqqa aylantiring.`;
+    }
+    const lang = voice.languages[0];
+    if (lang === "ru") return "Привет! Добро пожаловать в студию OvozLab.";
+    if (lang === "tr") return "Merhaba! OvozLab stüdyosuna hoş geldiniz.";
+    if (lang === "ar") return "مرحباً بكم في استوديو OvozLab.";
+    if (lang === "fr") return "Bonjour ! Bienvenue dans le studio OvozLab.";
+    if (lang === "it") return "Ciao! Benvenuti nello studio OvozLab.";
+    if (lang === "nl") return "Hallo! Welkom bij OvozLab studio.";
+    return "Hello! Welcome to OvozLab powered by KittenTTS 2.";
+  };
 
   const testVoice = async (voice: VoiceInfo) => {
     setTestingId(voice.id);
     setMsg("");
     try {
-      const text =
-        voice.gender === "female"
-          ? `Salom! Mening ismim ${voice.name.split(" ")[0]}. Men o‘zbek tilida tiniq gapiraman.`
-          : `Assalomu alaykum! Men ${voice.name.split(" ")[0]}. OvozLab bilan matnni nutqqa aylantiring.`;
       const res = await api.synthesize({
-        text,
+        text: sampleTextFor(voice),
         voiceId: voice.id,
-        provider: "hf_space",
+        provider: voice.provider,
         emotion: "warm",
         speed: 1.0,
         format: "mp3",
-        normalizeText: true,
+        normalizeText: voice.provider !== "kittentts",
         scriptMode: "auto",
         pauseScale: 1.0,
       });
@@ -89,31 +112,77 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         <div>
           <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Ovozlar</h2>
           <p className="text-[13px] text-zinc-400 mt-1">
-            Navoiy TTS GPU ovozlari va rozilik bilan klonlangan shaxsiy profillar
+            {catalog === "kittentts"
+              ? "KittenTTS 2 — alohida ko‘p tilli katalog (EN, RU, TR, AR, FR, IT, NL)"
+              : catalog === "cloned"
+                ? "Rozilik bilan yuklangan shaxsiy klonlangan ovozlar"
+                : "Navoiy TTS GPU — asosiy o‘zbekcha ovozlar katalogi"}
           </p>
         </div>
 
-        <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
-          {(
-            [
-              ["all", "Barchasi"],
-              ["female", "Ayol / Qiz"],
-              ["male", "Erkak"],
-              ["cloned", "Klonlangan"],
-            ] as const
-          ).map(([id, label]) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
+            {(
+              [
+                ["navoiy_uz", "Navoiy (UZ)"],
+                ["kittentts", "KittenTTS 2"],
+                ["cloned", "Klonlangan"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => {
+                  setCatalog(id);
+                  setLangFilter("all");
+                }}
+                className={`px-3 py-1 rounded transition cursor-pointer ${
+                  catalog === id ? "bg-[#F4F4F5] text-[#09090B] font-medium" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
+            {(
+              [
+                ["all", "Barchasi"],
+                ["female", "Ayol"],
+                ["male", "Erkak"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setFilter(id)}
+                className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                  filter === id ? "bg-white/[0.12] text-white font-medium" : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {catalog === "kittentts" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {KT_LANGS.map((l) => (
             <button
-              key={id}
-              onClick={() => setFilter(id)}
-              className={`px-3 py-1 rounded transition cursor-pointer ${
-                filter === id ? "bg-white/[0.12] text-white font-medium" : "text-zinc-500 hover:text-zinc-300"
+              key={l}
+              onClick={() => setLangFilter(l)}
+              className={`px-2.5 py-1 rounded-md border text-[11px] font-mono uppercase transition cursor-pointer ${
+                langFilter === l
+                  ? "border-white/25 bg-white/[0.1] text-white"
+                  : "border-white/[0.07] bg-white/[0.02] text-zinc-500 hover:text-zinc-200"
               }`}
             >
-              {label}
+              {l === "all" ? "Barchasi" : l}
             </button>
           ))}
         </div>
-      </div>
+      )}
 
       {previewAudio && (
         <div className="rounded-xl border border-white/[0.08] overflow-hidden">

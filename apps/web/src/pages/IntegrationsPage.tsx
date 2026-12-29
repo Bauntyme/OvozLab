@@ -49,7 +49,7 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
 
       {/* System Status */}
       {meta && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {meta.providers.map((p) => (
             <div key={p.id} className="rounded-xl border border-white/[0.07] bg-[#111113] p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">

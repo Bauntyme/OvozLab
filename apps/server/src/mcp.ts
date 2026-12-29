@@ -27,6 +27,7 @@ export async function getAllVoices(
     id: c.id,
     provider: "hf_space",
     providerVoiceId: "custom_clone",
+    catalog: "navoiy_uz",
     name: `${c.name} (Klon)`,
     gender: c.gender,
     ageLabelUz: c.ageLabelUz,
@@ -65,7 +66,7 @@ export async function runAndPersistSynthesis(params: {
   actor: string;
   text: string;
   voiceId: string;
-  provider?: "auto" | "hf_space" | "elevenlabs";
+  provider?: "auto" | "hf_space" | "kittentts" | "elevenlabs";
   model?: string;
   emotion?:
     | "neutral"
@@ -183,15 +184,22 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "list_voices",
-    "OvozLab'dagi barcha o'zbekcha Navoiy TTS GPU ovozlarini qaytaradi: qiz bola hf-nilufar, hf-sevara; erkak hf-davron, hf-umid (va klonlangan ovozlar).",
+    "OvozLab ovozlarini katalog bo'yicha qaytaradi: navoiy_uz (o'zbekcha asosiy: hf-nilufar, hf-sevara, hf-davron, hf-umid) va kittentts (alohida katalog: EN, RU, TR, AR, FR, IT, NL — kt-*).",
     {
       gender: z.enum(["female", "male"]).optional().describe("female = qiz bola/ayol, male = o'g'il bola/erkak"),
-      provider: z.enum(["hf_space", "elevenlabs"]).optional(),
+      provider: z.enum(["hf_space", "kittentts", "elevenlabs"]).optional(),
+      catalog: z.enum(["navoiy_uz", "kittentts", "elevenlabs"]).optional(),
+      language: z.string().optional().describe("Masalan: uz, en, ru, tr, ar, fr, it, nl"),
     },
-    async ({ gender, provider }) => {
+    async ({ gender, provider, catalog, language }) => {
       let voices = await getAllVoices(store, baseUrl, userId);
       if (gender) voices = voices.filter((v) => v.gender === gender);
       if (provider) voices = voices.filter((v) => v.provider === provider);
+      if (catalog) voices = voices.filter((v) => v.catalog === catalog);
+      if (language) {
+        const l = language.trim().toLowerCase();
+        voices = voices.filter((v) => v.languages.includes(l));
+      }
       return {
         content: [
           {
@@ -202,6 +210,8 @@ export function createOvozLabMcpServer(
                 name: v.name,
                 gender: v.gender,
                 provider: v.provider,
+                catalog: v.catalog,
+                languages: v.languages,
                 style: v.styleLabelUz,
                 description: v.descriptionUz,
                 supportsEmotions: v.supportsEmotions,
@@ -242,11 +252,11 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "O'zbekcha matnni Navoiy TTS GPU orqali tiniq audio faylga aylantiradi va HTTPS havola qaytaradi. Qiz bola ovozlari: hf-nilufar (iliq), hf-sevara (quvnoq). Erkak ovozlari: hf-davron (tabiiy), hf-umid (sokin hikoyachi).",
+    "Matnni tiniq audio faylga aylantiradi. O'zbekcha matn uchun DOIM Navoiy TTS GPU (provider='hf_space': hf-nilufar, hf-sevara, hf-davron, hf-umid) ishlating. EN/RU/TR/AR/FR/IT/NL uchun alohida KittenTTS 2 katalogidan (provider='kittentts', kt-* ovozlar) foydalaning.",
     {
       text: z.string().min(1).max(50000),
       voiceId: z.string().optional().default("hf-nilufar"),
-      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
+      provider: z.enum(["auto", "hf_space", "kittentts", "elevenlabs"]).optional().default("hf_space"),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -310,7 +320,7 @@ export function createOvozLabMcpServer(
         )
         .min(1)
         .max(40),
-      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
+      provider: z.enum(["auto", "hf_space", "kittentts", "elevenlabs"]).optional().default("hf_space"),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
@@ -482,7 +492,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "provider_health",
-    "Ulangan TTS provayderlar (Navoiy TTS GPU, ElevenLabs) holatini ko'rsatadi.",
+    "Ulangan TTS provayderlar (Navoiy TTS GPU, KittenTTS 2, ElevenLabs) holatini ko'rsatadi.",
     {},
     async () => {
       return {

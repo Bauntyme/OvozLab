@@ -3,6 +3,7 @@ import { stitchAndMasterAudio, type AudioSegmentBuffer } from "./audio-pipeline.
 import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
 import { synthesizeWithHfSpace } from "./providers/hf-space.js";
+import { synthesizeWithKittenTts } from "./providers/kittentts.js";
 import {
   FORMAT_META,
   type AudioFormat,
@@ -17,10 +18,6 @@ import {
 } from "./types.js";
 import { BUILTIN_VOICES, findFallbackHfVoice, resolveVoiceById } from "./voices.js";
 
-/**
- * GPU kvotasini va vaqtni tejash uchun bir xil hissiyotli qo'shni chunk'larni
- * bitta chaqiruvga birlashtiradi (maxChars ~450).
- */
 function batchChunksForGpu(chunks: SpeechChunk[], maxChars = 450): SpeechChunk[] {
   const batched: SpeechChunk[] = [];
   for (const chunk of chunks) {
@@ -45,10 +42,19 @@ export function getProviderStatuses(config: ProviderConfig): ProviderStatus[] {
   return [
     {
       id: "hf_space",
-      name: "Navoiy TTS (GPU)",
+      name: "Navoiy TTS (O‘zbekcha GPU)",
       configured: Boolean(config.hfSpaceUrl?.trim()),
-      descriptionUz: "Colab T4 / Lightning / HF Space’dagi Navoiy TTS modeli — qiz bola (Nilufar, Sevara) va erkak (Davron, Umid) ovozlari hamda klonlash.",
+      descriptionUz: "Asosiy o‘zbekcha katalog — Nilufar, Sevara, Davron, Umid hamda rozilik bilan klonlash.",
       costLabelUz: "Bepul GPU",
+      supportsCloning: true,
+      supportsEmotions: true,
+    },
+    {
+      id: "kittentts",
+      name: "KittenTTS 2 (Ko‘p tilli)",
+      configured: Boolean(config.kittenTtsUrl?.trim()),
+      descriptionUz: "Alohida katalog: EN, RU, TR, AR, FR, IT, NL tillarida 42 ta ovoz, hissiyot va klonlash.",
+      costLabelUz: "Bepul GPU (alohida worker)",
       supportsCloning: true,
       supportsEmotions: true,
     },
@@ -70,6 +76,13 @@ export function resolveProvider(
   config: ProviderConfig
 ): ResolvedProviderId {
   const raw = requested === "edge_tts" ? "hf_space" : requested;
+
+  // KittenTTS ovozi tanlangan bo'lsa doim kittentts worker'ga yo'naltiriladi
+  if (raw === "kittentts" || voice.provider === "kittentts") {
+    if (config.kittenTtsUrl?.trim()) return "kittentts";
+    throw new Error("KITTENTTS_URL sozlanmagan. KittenTTS 2 worker havolasini Render Environment'ga qo\u2018ying.");
+  }
+
   const pref = raw && raw !== "auto" ? raw : config.defaultProvider;
 
   if (pref === "elevenlabs") {
@@ -106,6 +119,53 @@ export async function synthesizeSpeech(
 
   if (targetProvider === "elevenlabs") {
     validateElevenLabsModelForUzbek(req.model);
+  }
+
+  // KittenTTS (EN/RU/TR/AR/FR/IT/NL) uchun o'zbekcha son/matn normalizatsiyasini ishlatmaymiz!
+  if (targetProvider === "kittentts") {
+    const ktVoice =
+      voice.provider === "kittentts"
+        ? voice
+        : availableVoices.find((v) => v.provider === "kittentts") ?? voice;
+
+    const cacheKey = computeCacheKey({
+      text: rawText,
+      voiceId: ktVoice.id,
+      provider: "kittentts",
+      emotion: req.emotion,
+      speed,
+      format,
+    });
+
+    const res = await synthesizeWithKittenTts({
+      text: rawText,
+      voice: ktVoice,
+      emotion: req.emotion ?? "neutral",
+      speed,
+      config,
+      referenceAudioUrl: req.referenceAudioUrl,
+    });
+    const mastered = await stitchAndMasterAudio(
+      [{ buffer: res.buffer, ext: res.ext, pauseAfterMs: 0 }],
+      format,
+      config.ffmpegPath || "ffmpeg"
+    );
+    return {
+      audioBuffer: mastered.buffer,
+      format,
+      mimeType: FORMAT_META[format].mimeType,
+      durationMs: mastered.durationMs,
+      normalizedText: rawText,
+      chunkCount: 1,
+      charCount: rawText.length,
+      providerUsed: "kittentts",
+      modelUsed: "kitten-tts-2",
+      voiceId: ktVoice.id,
+      voiceName: ktVoice.name,
+      fallbackUsed: false,
+      cacheKey,
+      fromCache: false,
+    };
   }
 
   const apostropheProfile = targetProvider === "hf_space" ? "unicode" : "ascii";

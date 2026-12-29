@@ -42,8 +42,10 @@ export function StudioPage({
     "Assalomu alaykum! Men OvozLab — o‘zbek tilida tiniq, ravon va tabiiy gapiruvchi ovoz studiyasiman."
   );
   const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "hf-nilufar");
+  const [catalog, setCatalog] = useState<"navoiy_uz" | "kittentts">("navoiy_uz");
+  const [langFilter, setLangFilter] = useState<string>("all");
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
-  const [provider, setProvider] = useState<ProviderId>("auto");
+  const [provider, setProvider] = useState<ProviderId>("hf_space");
   const [model, setModel] = useState("eleven_v4");
   const [emotion, setEmotion] = useState("warm");
   const [speed, setSpeed] = useState(1.0);
@@ -57,10 +59,27 @@ export function StudioPage({
   const [preview, setPreview] = useState<NormalizeResult | null>(null);
   const [error, setError] = useState("");
 
-  const filteredVoices = voices.filter((v) =>
-    genderFilter === "all" ? true : v.gender === genderFilter
-  );
-  const selectedVoice = voices.find((v) => v.id === voiceId) ?? voices[0];
+  const filteredVoices = voices.filter((v) => {
+    if (catalog === "kittentts") {
+      if (v.provider !== "kittentts") return false;
+      if (langFilter !== "all" && !v.languages.includes(langFilter)) return false;
+    } else {
+      if (v.provider === "kittentts") return false;
+    }
+    return genderFilter === "all" ? true : v.gender === genderFilter;
+  });
+  const selectedVoice = voices.find((v) => v.id === voiceId) ?? filteredVoices[0] ?? voices[0];
+
+  const switchCatalog = (next: "navoiy_uz" | "kittentts") => {
+    setCatalog(next);
+    setLangFilter("all");
+    const first = voices.find((v) =>
+      next === "kittentts" ? v.provider === "kittentts" : v.provider !== "kittentts"
+    );
+    if (first) setVoiceId(first.id);
+    setProvider(next === "kittentts" ? "kittentts" : "hf_space");
+    setNormalizeText(next !== "kittentts");
+  };
 
   const insertAtEnd = (snippet: string) => {
     setText((prev) => (prev.endsWith(" ") || !prev ? `${prev}${snippet}` : `${prev} ${snippet}`));
@@ -106,6 +125,7 @@ export function StudioPage({
   };
 
   const hasHf = providers.some((p) => p.id === "hf_space" && p.configured);
+  const hasKt = providers.some((p) => p.id === "kittentts" && p.configured);
   const hasEl = providers.some((p) => p.id === "elevenlabs" && p.configured);
   const estSec = Math.max(1, Math.round(text.length / 13.5));
 
@@ -269,9 +289,51 @@ export function StudioPage({
         <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.07] bg-[#0E0E10] overflow-y-auto divide-y divide-white/[0.06]">
           {/* Section: Voice */}
           <div className="p-5 space-y-3">
+            {/* Catalog Switcher */}
+            <div className="grid grid-cols-2 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[11px]">
+              <button
+                onClick={() => switchCatalog("navoiy_uz")}
+                className={`py-1.5 rounded font-medium transition cursor-pointer ${
+                  catalog === "navoiy_uz"
+                    ? "bg-[#F4F4F5] text-[#09090B]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Navoiy (UZ)
+              </button>
+              <button
+                onClick={() => switchCatalog("kittentts")}
+                className={`py-1.5 rounded font-medium transition cursor-pointer ${
+                  catalog === "kittentts"
+                    ? "bg-[#F4F4F5] text-[#09090B]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                KittenTTS 2
+              </button>
+            </div>
+
+            {catalog === "kittentts" && (
+              <div className="flex flex-wrap gap-1">
+                {(["all", "en", "ru", "tr", "ar", "fr", "it", "nl"] as const).map((l) => (
+                  <button
+                    key={l}
+                    onClick={() => setLangFilter(l)}
+                    className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer transition ${
+                      langFilter === l
+                        ? "border-white/25 bg-white/[0.1] text-white"
+                        : "border-white/[0.06] text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    {l === "all" ? "ALL" : l}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.08em] text-zinc-500">
-                <span>Ovoz</span>
+                <span>Ovoz ({filteredVoices.length})</span>
               </div>
               <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[10px]">
                 {(
@@ -296,7 +358,7 @@ export function StudioPage({
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
               {filteredVoices.map((v) => {
                 const active = selectedVoice?.id === v.id;
                 const isFemale = v.gender === "female";
@@ -423,7 +485,8 @@ export function StudioPage({
                   className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-2 text-[12px] text-white focus:outline-none"
                 >
                   <option value="auto">Avto</option>
-                  <option value="hf_space">GPU {hasHf ? "●" : "○"}</option>
+                  <option value="hf_space">Navoiy {hasHf ? "●" : "○"}</option>
+                  <option value="kittentts">KittenTTS {hasKt ? "●" : "○"}</option>
                   <option value="elevenlabs">11Labs {hasEl ? "●" : "○"}</option>
                 </select>
               </div>

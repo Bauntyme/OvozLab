@@ -57,6 +57,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       storage: storage.mode,
       googleAuthEnabled: isGoogleAuthEnabled(),
       hfSpaceConfigured: Boolean(appConfig.provider.hfSpaceUrl),
+      kittenTtsConfigured: Boolean(appConfig.provider.kittenTtsUrl),
       elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
     });
   });
@@ -226,8 +227,17 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     const auth = getAuth(req);
     let voices = await getAllVoices(store, getBaseUrl(req), auth.userId);
     const gender = req.query.gender as string | undefined;
+    const catalog = req.query.catalog as string | undefined;
+    const language = req.query.language as string | undefined;
     if (gender === "female" || gender === "male") {
       voices = voices.filter((v) => v.gender === gender);
+    }
+    if (catalog) {
+      voices = voices.filter((v) => v.catalog === catalog);
+    }
+    if (language) {
+      const l = language.trim().toLowerCase();
+      voices = voices.filter((v) => v.languages.includes(l));
     }
     res.json({ voices });
   });
@@ -326,7 +336,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       text: z.string().min(1).max(60000),
       voiceId: z.string().optional().default("hf-nilufar"),
       provider: z
-        .enum(["auto", "hf_space", "elevenlabs"])
+        .enum(["auto", "hf_space", "kittentts", "elevenlabs"])
         .optional()
         .default("hf_space"),
       model: z.string().optional(),
@@ -385,7 +395,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         )
         .min(1)
         .max(50),
-      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
+      provider: z.enum(["auto", "hf_space", "kittentts", "elevenlabs"]).optional().default("hf_space"),
       model: z.string().optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),

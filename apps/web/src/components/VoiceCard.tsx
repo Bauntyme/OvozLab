@@ -45,7 +45,15 @@ export function VoiceCard({ voice, selected, onSelect, actionSlot }: VoiceCardPr
 
       <p className="text-[12px] text-zinc-400 mt-3 leading-relaxed flex-1">{voice.descriptionUz}</p>
       <div className="flex items-center justify-between mt-3.5 pt-2.5 border-t border-white/[0.06] text-[10px] font-mono uppercase tracking-[0.06em] text-zinc-500">
-        <span>{voice.isCloned ? "Cloned" : voice.provider === "hf_space" ? "Navoiy GPU" : "ElevenLabs"}</span>
+        <span>
+          {voice.isCloned
+            ? "Cloned"
+            : voice.provider === "kittentts"
+              ? "KittenTTS 2"
+              : voice.provider === "hf_space"
+                ? "Navoiy GPU"
+                : "ElevenLabs"}
+        </span>
         <span>{voice.languages.join(" / ")}</span>
       </div>
     </div>
