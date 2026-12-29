@@ -104,7 +104,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         </div>
 
         <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-          <span>24 kHz · Navoiy TTS · MCP OAuth 2.1</span>
+          <span>24 kHz · Gapiring v2 · Navoiy TTS · MCP OAuth 2.1</span>
           <div className="flex items-center gap-4">
             <a href="/privacy" className="hover:text-white transition">Maxfiylik</a>
             <a href="/terms" className="hover:text-white transition">Shartlar</a>

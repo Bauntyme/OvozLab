@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Loader2, Play, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Loader2, Play, Plus, Shuffle, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { AudioPlayer } from "../components/AudioPlayer";
 import type { AudioFormat, GenerationItem, VoiceInfo } from "../types";
@@ -18,39 +18,80 @@ interface DialoguePageProps {
 }
 
 export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
-  const defaultMale = voices.find((v) => v.provider === "gapiring" && v.gender === "male")?.id || voices.find((v) => v.gender === "male")?.id || "gp-m1-news";
-  const defaultFemale = voices.find((v) => v.provider === "gapiring" && v.gender === "female")?.id || voices.find((v) => v.gender === "female")?.id || "gp-f1-news";
+  const defaultMale =
+    voices.find((v) => v.provider === "gapiring" && v.gender === "male")?.id ||
+    voices.find((v) => v.gender === "male")?.id ||
+    "gp-m1-news";
+  const defaultFemale =
+    voices.find((v) => v.provider === "gapiring" && v.gender === "female")?.id ||
+    voices.find((v) => v.gender === "female")?.id ||
+    "gp-f1-news";
 
   const [lines, setLines] = useState<Line[]>([
     {
       id: "1",
       speaker: "Akmal",
       voiceId: defaultMale,
-      text: "Assalomu alaykum. Bugun OvozLab studiyasidagi uchta alohida katalogni ko‘rib chiqamiz.",
+      text: "Assalomu alaykum. Bugun OvozLab studiyasidagi ikkita alohida katalogni ko‘rib chiqamiz.",
       pauseAfterMs: 450,
     },
     {
       id: "2",
       speaker: "Laylo",
       voiceId: defaultFemale,
-      text: "Gapiring v2 o‘zbekcha jiddiy diktor, Navoiy TTS GPU esa hissiyot va ovoz klonlash uchun.",
+      text: "Gapiring v2 o‘zbekcha 24/7 diktor, Navoiy TTS GPU esa hissiyot va ovoz klonlash uchun.",
       pauseAfterMs: 450,
     },
   ]);
   const [format, setFormat] = useState<AudioFormat>("mp3");
   const [loading, setLoading] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [audio, setAudio] = useState<GenerationItem | null>(null);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = performance.now();
+    const id = window.setInterval(() => {
+      setElapsedSec((performance.now() - start) / 1000);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [loading]);
+
   const addLine = () => {
-    const nextVoice = lines.length % 2 === 0 ? defaultFemale : defaultMale;
+    const isMaleTurn = lines.length % 2 === 0;
+    const nextVoice = isMaleTurn ? defaultMale : defaultFemale;
     setLines((prev) => [
       ...prev,
       {
         id: String(Date.now()),
-        speaker: lines.length % 2 === 0 ? "Akmal" : "Laylo",
+        speaker: isMaleTurn ? "Akmal" : "Laylo",
         voiceId: nextVoice,
         text: "",
+        pauseAfterMs: 450,
+      },
+    ]);
+  };
+
+  const applyMixPreset = () => {
+    const umid = voices.find((v) => v.id === "hf-umid") ?? voices.find((v) => v.provider === "hf_space" && v.gender === "male");
+    const laylo = voices.find((v) => v.id === "gp-f1-news") ?? voices.find((v) => v.provider === "gapiring" && v.gender === "female");
+    setLines([
+      {
+        id: String(Date.now()),
+        speaker: "Umid",
+        voiceId: umid?.id || defaultMale,
+        text: "Salom! Mening ovozim Navoiy TTS GPU katalogidan olinmoqda.",
+        pauseAfterMs: 450,
+      },
+      {
+        id: String(Date.now() + 1),
+        speaker: "Laylo",
+        voiceId: laylo?.id || defaultFemale,
+        text: "Meniki esa Gapiring v2 orqali 24/7 CPU’da bitta audio trekka qo‘shildi.",
         pauseAfterMs: 450,
       },
     ]);
@@ -66,18 +107,18 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
   };
 
   const runDialogue = async () => {
+    const nonEmpty = lines.filter((l) => l.text.trim());
+    if (nonEmpty.length === 0) return;
     setLoading(true);
     setError("");
     try {
       const res = await api.dialogue({
-        lines: lines
-          .filter((l) => l.text.trim())
-          .map(({ speaker, voiceId, text, pauseAfterMs }) => ({
-            speaker,
-            voiceId,
-            text,
-            pauseAfterMs,
-          })),
+        lines: nonEmpty.map(({ speaker, voiceId, text, pauseAfterMs }) => ({
+          speaker,
+          voiceId,
+          text,
+          pauseAfterMs,
+        })),
         provider: "auto",
         format,
         speed: 1.0,
@@ -97,10 +138,10 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         <div>
           <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Dialog & Podkast</h2>
           <p className="text-[13px] text-zinc-400 mt-1">
-            Bir nechta diktor qatorlarini pauza bilan bitta audio trekka yig‘ing
+            Gapiring v2 va Navoiy TTS ovozlarini bitta trekda aralashtirib yig‘ing
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06]">
             {(["mp3", "ogg", "wav"] as const).map((fmt) => (
               <button
@@ -115,6 +156,12 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
             ))}
           </div>
           <button
+            onClick={applyMixPreset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.07] text-[12px] text-zinc-300 cursor-pointer transition"
+          >
+            <Shuffle className="h-3.5 w-3.5 text-[#E85D2F]" /> Mix namuna
+          </button>
+          <button
             onClick={addLine}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] text-[12px] font-medium text-white cursor-pointer transition"
           >
@@ -124,67 +171,84 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       </div>
 
       <div className="rounded-xl border border-white/[0.07] bg-[#111113] divide-y divide-white/[0.06] overflow-hidden">
-        {lines.map((line, idx) => (
-          <div key={line.id} className="p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-mono tabular-nums text-zinc-600 w-6">
-                {String(idx + 1).padStart(2, "0")}
-              </span>
-              <input
-                value={line.speaker}
-                onChange={(e) => updateLine(line.id, { speaker: e.target.value })}
-                placeholder="Ism"
-                className="w-28 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
-              />
-              <select
-                value={line.voiceId}
-                onChange={(e) => updateLine(line.id, { voiceId: e.target.value })}
-                className="flex-1 min-w-[170px] rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
-              >
-                <optgroup label="Gapiring v2 — O‘zbekcha (24/7 CPU)">
-                  {voices.filter((v) => v.provider === "gapiring").map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} — {v.styleLabelUz}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Navoiy TTS — O‘zbekcha (GPU)">
-                  {voices.filter((v) => v.provider === "hf_space").map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-              <div className="flex items-center gap-1.5">
+        {lines.map((line, idx) => {
+          const lineVoice = voices.find((v) => v.id === line.voiceId);
+          const isNavoiy = lineVoice?.provider === "hf_space";
+          return (
+            <div key={line.id} className="p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-mono tabular-nums text-zinc-600 w-6">
+                  {String(idx + 1).padStart(2, "0")}
+                </span>
                 <input
-                  type="number"
-                  min={100}
-                  max={3000}
-                  step={50}
-                  value={line.pauseAfterMs}
-                  onChange={(e) => updateLine(line.id, { pauseAfterMs: Number(e.target.value) })}
-                  className="w-20 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2 py-1.5 text-[12px] text-zinc-300 font-mono tabular-nums focus:outline-none"
-                  title="Pauza (ms)"
+                  value={line.speaker}
+                  onChange={(e) => updateLine(line.id, { speaker: e.target.value })}
+                  placeholder="Ism"
+                  className="w-28 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
                 />
-                <span className="text-[10px] font-mono text-zinc-600">ms</span>
+                <select
+                  value={line.voiceId}
+                  onChange={(e) => updateLine(line.id, { voiceId: e.target.value })}
+                  className="flex-1 min-w-[170px] rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
+                >
+                  <optgroup label="Gapiring v2 — O‘zbekcha (24/7 CPU)">
+                    {voices
+                      .filter((v) => v.provider === "gapiring")
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} — {v.styleLabelUz}
+                        </option>
+                      ))}
+                  </optgroup>
+                  <optgroup label="Navoiy TTS — O‘zbekcha (GPU)">
+                    {voices
+                      .filter((v) => v.provider === "hf_space")
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
+                        </option>
+                      ))}
+                  </optgroup>
+                </select>
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono uppercase tracking-[0.06em] ${
+                    isNavoiy
+                      ? "border-[#E85D2F]/35 bg-[#E85D2F]/10 text-[#F2A081]"
+                      : "border-white/[0.08] bg-white/[0.03] text-zinc-400"
+                  }`}
+                >
+                  {isNavoiy ? "Navoiy" : "Gapiring"}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={100}
+                    max={3000}
+                    step={50}
+                    value={line.pauseAfterMs}
+                    onChange={(e) => updateLine(line.id, { pauseAfterMs: Number(e.target.value) })}
+                    className="w-20 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2 py-1.5 text-[12px] text-zinc-300 font-mono tabular-nums focus:outline-none"
+                    title="Pauza (ms)"
+                  />
+                  <span className="text-[10px] font-mono text-zinc-600">ms</span>
+                </div>
+                <button
+                  onClick={() => removeLine(line.id)}
+                  className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 cursor-pointer ml-auto transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <button
-                onClick={() => removeLine(line.id)}
-                className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 cursor-pointer ml-auto transition"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <textarea
+                rows={2}
+                value={line.text}
+                onChange={(e) => updateLine(line.id, { text: e.target.value })}
+                placeholder="Shu diktor aytadigan matn..."
+                className="w-full rounded-md bg-transparent pl-8 pr-2 py-1 text-[14px] leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none resize-none"
+              />
             </div>
-            <textarea
-              rows={2}
-              value={line.text}
-              onChange={(e) => updateLine(line.id, { text: e.target.value })}
-              placeholder="Shu diktor aytadigan matn..."
-              className="w-full rounded-md bg-transparent pl-8 pr-2 py-1 text-[14px] leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none resize-none"
-            />
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {error && (
@@ -197,16 +261,41 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         <button
           onClick={runDialogue}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 cursor-pointer transition"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 cursor-pointer transition tabular-nums"
         >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" />}
-          Dialog audio yaratish
+          {loading ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Yaratilmoqda · {elapsedSec.toFixed(1)}s
+            </>
+          ) : (
+            <>
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Dialog audio yaratish
+            </>
+          )}
         </button>
       </div>
 
       {audio && (
-        <div className="rounded-xl border border-white/[0.08] overflow-hidden">
+        <div className="rounded-xl border border-white/[0.08] overflow-hidden bg-[#0E0E10]">
           <AudioPlayer item={audio} />
+          {audio.lineDetails && audio.lineDetails.length > 0 && (
+            <div className="px-4 sm:px-6 py-2.5 border-t border-white/[0.06] flex flex-wrap gap-1.5">
+              {audio.lineDetails.map((d, i) => (
+                <span
+                  key={`${d.voiceId}-${i}`}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.03] border border-white/[0.07] text-[10.5px] font-mono text-zinc-400"
+                >
+                  <span className="text-zinc-200">{d.speaker || d.voiceName}</span>
+                  <span>→</span>
+                  <span className={d.providerUsed === "hf_space" ? "text-[#F2A081]" : "text-emerald-300/90"}>
+                    {d.providerUsed === "hf_space" ? "Navoiy" : "Gapiring"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

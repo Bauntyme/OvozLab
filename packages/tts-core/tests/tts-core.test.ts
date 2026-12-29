@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_VOICES,
@@ -5,9 +8,12 @@ import {
   NAVOIY_VOICES,
   computeCacheKey,
   findFallbackHfVoice,
+  parseWavDurationMs,
   resolveDialogueLinePlan,
   resolveProvider,
   resolveVoiceById,
+  shutdownGapiringWorker,
+  synthesizeWithGapiring,
   validateElevenLabsModelForUzbek,
 } from "../src/index.js";
 
@@ -105,5 +111,89 @@ describe("tts-core", () => {
     const c = computeCacheKey({ text: "Salom!", voiceId: "hf-nilufar", provider: "hf_space", format: "mp3" });
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+
+  it("parses PCM WAV duration accurately without spawning ffmpeg", () => {
+    const sampleRate = 24000;
+    const channels = 1;
+    const bitsPerSample = 16;
+    const samples = 12000; // exactly 500ms
+    const dataSize = samples * channels * (bitsPerSample / 8);
+    const wav = Buffer.alloc(44 + dataSize);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(36 + dataSize, 4);
+    wav.write("WAVE", 8);
+    wav.write("fmt ", 12);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); // PCM
+    wav.writeUInt16LE(channels, 22);
+    wav.writeUInt32LE(sampleRate, 24);
+    wav.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28);
+    wav.writeUInt16LE(channels * (bitsPerSample / 8), 32);
+    wav.writeUInt16LE(bitsPerSample, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(dataSize, 40);
+
+    expect(parseWavDurationMs(wav)).toBe(500);
+    expect(parseWavDurationMs(Buffer.from("not a wav"))).toBe(0);
+    expect(parseWavDurationMs(Buffer.alloc(10))).toBe(0);
+  });
+
+  it("reuses a single warm Gapiring worker across requests and handles errors cleanly", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ovozlab-worker-test-"));
+    const scriptPath = join(dir, "fake_worker.py");
+    const fakeScript = [
+      "import json, os, sys",
+      "SENTINEL = 'OVOZLAB_JSON:'",
+      "sys.stdout.write(SENTINEL + json.dumps({'ready': True}) + '\\n')",
+      "sys.stdout.flush()",
+      "calls = 0",
+      "for line in sys.stdin:",
+      "    msg = json.loads(line)",
+      "    calls += 1",
+      "    text = msg['payload'].get('text', '')",
+      "    if text == '__FAIL__':",
+      "        sys.stdout.write(SENTINEL + json.dumps({'id': msg['id'], 'ok': False, 'error': 'Bad text'}) + '\\n')",
+      "        sys.stdout.flush()",
+      "        continue",
+      "    out = msg['outPath']",
+      "    # Encode pid + calls into dummy wav bytes so caller proves worker reuse",
+      "    data = f'RIFF{os.getpid()}:{calls}:'.encode('utf-8').ljust(160, b'0')",
+      "    open(out, 'wb').write(data)",
+      "    sys.stdout.write(SENTINEL + json.dumps({'id': msg['id'], 'ok': True, 'durationSec': 0.5, 'model': 'edge'}) + '\\n')",
+      "    sys.stdout.flush()",
+    ].join("\n");
+    await writeFile(scriptPath, fakeScript, "utf-8");
+
+    const cfg = {
+      defaultProvider: "gapiring" as const,
+      gapiringEnabled: true,
+      gapiringPython: process.platform === "win32" ? "python" : "python3",
+      gapiringScriptPath: scriptPath,
+    };
+
+    try {
+      const r1 = await synthesizeWithGapiring({ text: "Salom", voice: GAPIRING_VOICES[0], config: cfg });
+      const r2 = await synthesizeWithGapiring({ text: "Yana salom", voice: GAPIRING_VOICES[1], config: cfg });
+      const tag1 = r1.buffer.toString("utf-8").match(/RIFF(\d+):(\d+):/);
+      const tag2 = r2.buffer.toString("utf-8").match(/RIFF(\d+):(\d+):/);
+      expect(tag1).toBeTruthy();
+      expect(tag2).toBeTruthy();
+      // Exact same PID & incremented call count = warm reuse verified!
+      expect(tag1![1]).toBe(tag2![1]);
+      expect(Number(tag2![2])).toBe(Number(tag1![2]) + 1);
+
+      await expect(
+        synthesizeWithGapiring({ text: "__FAIL__", voice: GAPIRING_VOICES[0], config: cfg })
+      ).rejects.toThrow(/Bad text/);
+
+      // Worker stays alive & healthy after an error
+      const r3 = await synthesizeWithGapiring({ text: "Keyingi", voice: GAPIRING_VOICES[0], config: cfg });
+      const tag3 = r3.buffer.toString("utf-8").match(/RIFF(\d+):(\d+):/);
+      expect(tag3![1]).toBe(tag1![1]);
+    } finally {
+      shutdownGapiringWorker();
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
   });
 });

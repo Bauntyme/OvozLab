@@ -8,9 +8,10 @@ import type { GenerationItem, VoiceGender, VoiceInfo } from "../types";
 interface VoicesPageProps {
   voices: VoiceInfo[];
   onRefresh: () => void;
+  onUseVoice?: (voice: VoiceInfo) => void;
 }
 
-export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
+export function VoicesPage({ voices, onRefresh, onUseVoice }: VoicesPageProps) {
   const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz" | "cloned">("gapiring_uz");
   const [filter, setFilter] = useState<"all" | "female" | "male">("all");
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -23,6 +24,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
   const [consent, setConsent] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState("");
+  const [msgTone, setMsgTone] = useState<"ok" | "error">("ok");
 
   const filtered = voices.filter((v) => {
     if (catalog === "cloned") {
@@ -65,6 +67,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
       });
       setPreviewAudio(res);
     } catch (err) {
+      setMsgTone("error");
       setMsg(err instanceof Error ? err.message : "Sinov xatosi");
     } finally {
       setTestingId(null);
@@ -88,9 +91,11 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
       setDescription("");
       setFile(null);
       setConsent(false);
+      setMsgTone("ok");
       setMsg("Ovoz muvaffaqiyatli saqlandi.");
       onRefresh();
     } catch (err) {
+      setMsgTone("error");
       setMsg(err instanceof Error ? err.message : "Yuklash xatosi");
     } finally {
       setUploading(false);
@@ -154,6 +159,18 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         </div>
       </div>
 
+      {msg && (
+        <div
+          className={`rounded-lg border px-3.5 py-2.5 text-[12px] font-mono ${
+            msgTone === "error"
+              ? "border-red-500/30 bg-red-500/10 text-red-200"
+              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+          }`}
+        >
+          {msg}
+        </div>
+      )}
+
       {previewAudio && (
         <div className="rounded-xl border border-white/[0.08] overflow-hidden">
           <AudioPlayer item={previewAudio} />
@@ -165,7 +182,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
           <VoiceCard
             key={voice.id}
             voice={voice}
-            onSelect={() => undefined}
+            onSelect={() => onUseVoice?.(voice)}
             actionSlot={
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -183,6 +200,17 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
                   )}
                   Sinov
                 </button>
+                {onUseVoice && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUseVoice(voice);
+                    }}
+                    className="px-2 py-1 rounded-md border border-white/[0.08] bg-white/[0.06] hover:bg-[#F4F4F5] hover:text-[#09090B] text-[11px] font-medium text-zinc-200 cursor-pointer transition"
+                  >
+                    Ishlatish
+                  </button>
+                )}
                 {voice.isCloned && (
                   <button
                     onClick={async (e) => {
@@ -263,8 +291,6 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
           />
           <span>Bu ovoz menga tegishli yoki egasidan rasmiy rozilik olingan.</span>
         </label>
-
-        {msg && <div className="text-[12px] text-emerald-300 font-mono">{msg}</div>}
 
         <button
           type="submit"

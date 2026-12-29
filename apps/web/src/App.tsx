@@ -20,6 +20,7 @@ export function App() {
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [meta, setMeta] = useState<ProvidersResponse | null>(null);
   const [latestAudio, setLatestAudio] = useState<GenerationItem | null>(null);
+  const [requestedVoiceId, setRequestedVoiceId] = useState<string | null>(null);
 
   const loadBootstrap = async () => {
     const [meRes, vRes, pRes] = await Promise.all([api.me(), api.voices(), api.providers()]);
@@ -89,6 +90,8 @@ export function App() {
             providers={meta?.providers ?? []}
             audioTags={meta?.audioTags ?? []}
             latestAudio={latestAudio}
+            requestedVoiceId={requestedVoiceId}
+            onRequestedVoiceConsumed={() => setRequestedVoiceId(null)}
             onGenerated={(item) => setLatestAudio(item)}
           />
         )}
@@ -98,7 +101,14 @@ export function App() {
               <DialoguePage voices={voices} onGenerated={(item) => setLatestAudio(item)} />
             )}
             {page === "voices" && (
-              <VoicesPage voices={voices} onRefresh={() => loadBootstrap().catch(() => undefined)} />
+              <VoicesPage
+                voices={voices}
+                onRefresh={() => loadBootstrap().catch(() => undefined)}
+                onUseVoice={(voice) => {
+                  setRequestedVoiceId(voice.id);
+                  setPage("studio");
+                }}
+              />
             )}
             {page === "dictionary" && <DictionaryPage />}
             {page === "history" && <HistoryPage />}

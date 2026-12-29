@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, Play, Search, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Play, Search, Trash2, X } from "lucide-react";
 import { api, formatDuration } from "../api";
 import { AudioPlayer } from "../components/AudioPlayer";
 import type { GenerationItem } from "../types";
@@ -7,16 +7,39 @@ import type { GenerationItem } from "../types";
 export function HistoryPage() {
   const [items, setItems] = useState<GenerationItem[]>([]);
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<GenerationItem | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const load = async (q = search) => {
-    const res = await api.history(q);
-    setItems(res.items);
+    setLoading(true);
+    try {
+      const res = await api.history(q);
+      setItems(res.items);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load("").catch(() => undefined);
   }, []);
+
+  const copyLink = (item: GenerationItem) => {
+    const absUrl = item.audioUrl.startsWith("http")
+      ? item.audioUrl
+      : `${window.location.origin}${item.audioUrl}`;
+    navigator.clipboard?.writeText(absUrl).catch(() => undefined);
+    setCopiedId(item.id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const engineLabel = (item: GenerationItem) => {
+    if (item.modelUsed?.startsWith("mixed")) return { text: "Mixed", cls: "text-amber-300" };
+    if (item.providerUsed === "gapiring") return { text: "Gapiring", cls: "text-emerald-300/90" };
+    if (item.providerUsed === "hf_space") return { text: "Navoiy", cls: "text-[#F2A081]" };
+    return { text: "11Labs", cls: "text-zinc-300" };
+  };
 
   return (
     <div className="space-y-6">
@@ -36,8 +59,20 @@ export function HistoryPage() {
               load(e.target.value).catch(() => undefined);
             }}
             placeholder="Matn bo‘yicha qidirish..."
-            className="w-56 rounded-lg border border-white/[0.08] bg-[#111113] pl-8 pr-3 py-1.5 text-[12.5px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/25"
+            className="w-56 rounded-lg border border-white/[0.08] bg-[#111113] pl-8 pr-8 py-1.5 text-[12.5px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/25"
           />
+          {search && (
+            <button
+              onClick={() => {
+                setSearch("");
+                load("").catch(() => undefined);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+              aria-label="Tozalash"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -48,13 +83,19 @@ export function HistoryPage() {
       )}
 
       <div className="rounded-xl border border-white/[0.07] bg-[#111113] divide-y divide-white/[0.06]">
-        {items.length === 0 && (
+        {loading && items.length === 0 && (
+          <div className="p-10 text-center text-[12px] font-mono text-zinc-500">Yuklanmoqda...</div>
+        )}
+        {!loading && items.length === 0 && (
           <div className="p-10 text-center text-[13px] text-zinc-500">
-            Hali birorta audio yaratilmagan. Studio’dan birinchi yozuvni qiling.
+            {search.trim()
+              ? `"${search}" bo‘yicha audio topilmadi.`
+              : "Hali birorta audio yaratilmagan. Studio’dan birinchi yozuvni qiling."}
           </div>
         )}
         {items.map((item) => {
           const isCurrent = active?.id === item.id;
+          const eng = engineLabel(item);
           return (
             <div
               key={item.id}
@@ -78,6 +119,8 @@ export function HistoryPage() {
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500 mt-0.5 font-mono tabular-nums">
                   <span className="text-zinc-300">{item.voiceName}</span>
                   <span>·</span>
+                  <span className={eng.cls}>{eng.text}</span>
+                  <span>·</span>
                   <span>{formatDuration(item.durationMs)}</span>
                   <span>·</span>
                   <span className="uppercase">{item.format}</span>
@@ -87,6 +130,17 @@ export function HistoryPage() {
               </div>
 
               <div className="flex items-center gap-1">
+                <button
+                  onClick={() => copyLink(item)}
+                  title="Havolani nusxalash"
+                  className="p-2 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer transition"
+                >
+                  {copiedId === item.id ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
                 <a
                   href={item.audioUrl.includes("?") ? `${item.audioUrl}&download=1` : `${item.audioUrl}?download=1`}
                   download

@@ -37,6 +37,15 @@ export interface AudioTagItem {
   emotion: string;
 }
 
+export interface DialogueLineDetail {
+  speaker?: string;
+  voiceId: string;
+  voiceName: string;
+  catalog?: VoiceCatalogId;
+  providerUsed: ResolvedProviderId;
+  modelUsed: string;
+}
+
 export interface GenerationItem {
   id: string;
   rawText: string;
@@ -44,6 +53,10 @@ export interface GenerationItem {
   voiceId: string;
   voiceName: string;
   providerUsed: ResolvedProviderId;
+  providersUsed?: ResolvedProviderId[];
+  lineDetails?: DialogueLineDetail[];
+  isMixed?: boolean;
+  generationMs?: number;
   modelUsed: string;
   format: AudioFormat;
   durationMs: number;

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   Eye,
   Languages,
   Loader2,
   Play,
+  RotateCcw,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { api, quickCyrToLat } from "../api";
@@ -29,6 +31,8 @@ interface StudioPageProps {
   audioTags: AudioTagItem[];
   onGenerated: (item: GenerationItem) => void;
   latestAudio: GenerationItem | null;
+  requestedVoiceId?: string | null;
+  onRequestedVoiceConsumed?: () => void;
 }
 
 export function StudioPage({
@@ -37,10 +41,14 @@ export function StudioPage({
   audioTags,
   onGenerated,
   latestAudio,
+  requestedVoiceId,
+  onRequestedVoiceConsumed,
 }: StudioPageProps) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState(
     "Assalomu alaykum! Men OvozLab — o‘zbek tilida tiniq, ravon va tabiiy gapiruvchi ovoz studiyasiman."
   );
+  const [undoText, setUndoText] = useState<string | null>(null);
   const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "gp-m1-news");
   const [catalog, setCatalog] = useState<"gapiring_uz" | "navoiy_uz">("gapiring_uz");
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
@@ -54,9 +62,35 @@ export function StudioPage({
   const [normalizeText, setNormalizeText] = useState(true);
 
   const [loading, setLoading] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [preview, setPreview] = useState<NormalizeResult | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!requestedVoiceId) return;
+    const target = voices.find((v) => v.id === requestedVoiceId);
+    if (target) {
+      const nextCatalog = target.provider === "hf_space" ? "navoiy_uz" : "gapiring_uz";
+      setCatalog(nextCatalog);
+      setVoiceId(target.id);
+      setProvider("auto");
+      setEmotion(nextCatalog === "gapiring_uz" ? "serious" : "warm");
+    }
+    onRequestedVoiceConsumed?.();
+  }, [requestedVoiceId, voices, onRequestedVoiceConsumed]);
+
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = performance.now();
+    const id = window.setInterval(() => {
+      setElapsedSec((performance.now() - start) / 1000);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [loading]);
 
   const filteredVoices = voices.filter((v) => {
     if (catalog === "navoiy_uz") {
@@ -74,13 +108,37 @@ export function StudioPage({
       next === "navoiy_uz" ? v.provider === "hf_space" : v.provider === "gapiring"
     );
     if (first) setVoiceId(first.id);
-    setProvider(next === "navoiy_uz" ? "hf_space" : "gapiring");
+    setProvider("auto");
     setNormalizeText(true);
     setEmotion(next === "gapiring_uz" ? "serious" : "warm");
   };
 
-  const insertAtEnd = (snippet: string) => {
-    setText((prev) => (prev.endsWith(" ") || !prev ? `${prev}${snippet}` : `${prev} ${snippet}`));
+  const replaceTextWithUndo = (nextText: string) => {
+    if (nextText === text) return;
+    setUndoText(text);
+    setText(nextText);
+  };
+
+  const insertAtCursor = (snippet: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((prev) => (prev.endsWith(" ") || !prev ? `${prev}${snippet}` : `${prev} ${snippet}`));
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const isTag = snippet.startsWith("[");
+    const prefix = isTag && before && !/\s$/.test(before) ? " " : "";
+    const suffix = isTag && after && !/^\s/.test(after) ? " " : "";
+    const next = `${before}${prefix}${snippet}${suffix}${after}`;
+    setText(next);
+    const nextPos = before.length + prefix.length + snippet.length + suffix.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextPos, nextPos);
+    });
   };
 
   const handlePreview = async () => {
@@ -126,6 +184,7 @@ export function StudioPage({
   const hasHf = providers.some((p) => p.id === "hf_space" && p.configured);
   const hasEl = providers.some((p) => p.id === "elevenlabs" && p.configured);
   const estSec = Math.max(1, Math.round(text.length / 13.5));
+  const activeReady = catalog === "gapiring_uz" ? hasGp : hasHf;
 
   return (
     <div className="flex flex-col min-h-screen lg:h-screen">
@@ -146,8 +205,22 @@ export function StudioPage({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/[0.07] bg-white/[0.02] text-[10.5px] font-mono text-zinc-300">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                activeReady ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {catalog === "gapiring_uz"
+              ? hasGp
+                ? "CPU · 24/7"
+                : "CPU · O‘chiq"
+              : hasHf
+                ? "GPU · Tayyor"
+                : "GPU · Ulanmagan"}
+          </span>
           <button
-            onClick={() => setText(COMPLEX_SAMPLE)}
+            onClick={() => replaceTextWithUndo(COMPLEX_SAMPLE)}
             className="px-2.5 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[12px] text-zinc-300 transition cursor-pointer"
           >
             Namuna matn
@@ -164,7 +237,7 @@ export function StudioPage({
             {["o‘", "g‘", "’"].map((ch) => (
               <button
                 key={ch}
-                onClick={() => insertAtEnd(ch)}
+                onClick={() => insertAtCursor(ch)}
                 className="px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] font-mono text-zinc-300 transition cursor-pointer"
               >
                 {ch}
@@ -174,16 +247,41 @@ export function StudioPage({
             <span className="h-4 w-px bg-white/[0.08] mx-1.5" />
 
             <button
-              onClick={() => setText((t) => quickCyrToLat(t))}
+              onClick={() => replaceTextWithUndo(quickCyrToLat(text))}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] text-zinc-300 transition cursor-pointer"
             >
               <Languages className="h-3.5 w-3.5 text-zinc-400" />
               Kirill → Lotin
             </button>
 
+            {undoText !== null && (
+              <button
+                onClick={() => {
+                  setText(undoText);
+                  setUndoText(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] text-zinc-400 hover:text-zinc-100 transition cursor-pointer"
+                title="Oldingi matnni qaytarish"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Tiklash
+              </button>
+            )}
+
+            {text.length > 0 && (
+              <button
+                onClick={() => replaceTextWithUndo("")}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-red-500/10 hover:border-red-500/20 text-[12px] text-zinc-500 hover:text-red-300 transition cursor-pointer"
+                title="Matnni tozalash"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span className="hidden sm:inline">Tozalash</span>
+              </button>
+            )}
+
             <button
               onClick={handlePreview}
-              disabled={previewLoading}
+              disabled={previewLoading || !text.trim()}
               className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] text-zinc-300 transition cursor-pointer disabled:opacity-50"
             >
               {previewLoading ? (
@@ -198,6 +296,7 @@ export function StudioPage({
           {/* Editor Area */}
           <div className="flex-1 min-h-[260px] px-5 sm:px-8 py-6 flex flex-col overflow-y-auto">
             <textarea
+              ref={textareaRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -246,7 +345,7 @@ export function StudioPage({
             {audioTags.map((t) => (
               <button
                 key={t.tag}
-                onClick={() => insertAtEnd(t.tag)}
+                onClick={() => insertAtCursor(t.tag)}
                 className="px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/[0.18] text-[11px] text-zinc-400 hover:text-zinc-100 whitespace-nowrap transition cursor-pointer shrink-0"
               >
                 {t.labelUz}
@@ -267,12 +366,12 @@ export function StudioPage({
             <button
               onClick={handleGenerate}
               disabled={loading || !text.trim()}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 transition cursor-pointer tabular-nums"
             >
               {loading ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Sintez qilinmoqda...
+                  Sintez · {elapsedSec.toFixed(1)}s
                 </>
               ) : (
                 <>
@@ -405,6 +504,11 @@ export function StudioPage({
                 <option value="sad">Xafa</option>
                 <option value="neutral">Neytral</option>
               </select>
+              {catalog === "gapiring_uz" && (
+                <p className="text-[10.5px] text-zinc-500 mt-1.5 leading-snug">
+                  Gapiring tezkor keshda ishlaydi (Jiddiy / Iliq / Sokin ohanglar asosiy).
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">

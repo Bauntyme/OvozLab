@@ -359,6 +359,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     }
 
     const auth = getAuth(req);
+    const t0 = Date.now();
     try {
       const out = await runAndPersistSynthesis({
         store,
@@ -373,6 +374,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         ...out.record,
         audioUrl: out.audioUrl,
         fallbackReason: out.fallbackReason,
+        generationMs: Date.now() - t0,
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : "Sintez xatosi." });
@@ -411,6 +413,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     }
 
     const auth = getAuth(req);
+    const t0 = Date.now();
     try {
       const [voices, rules] = await Promise.all([
         getAllVoices(store, getBaseUrl(req), auth.userId),
@@ -469,6 +472,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         providersUsed,
         lineDetails: result.lineDetails,
         isMixed: providersUsed.length > 1,
+        generationMs: Date.now() - t0,
         audioUrl: buildAudioPublicUrl(getBaseUrl(req), record),
       });
     } catch (err) {

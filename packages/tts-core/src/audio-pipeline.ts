@@ -59,8 +59,39 @@ function formatArgsForOutput(format: AudioFormat): string[] {
 }
 
 /**
+ * PCM WAV buffer'dan davomiylikni ffmpeg chaqirmasdan 0 ms ichida o'qiydi.
+ */
+export function parseWavDurationMs(buffer: Buffer): number {
+  if (buffer.length < 44) return 0;
+  if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") {
+    return 0;
+  }
+  let offset = 12;
+  let byteRate = 0;
+  let dataSize = 0;
+  while (offset + 8 <= buffer.length) {
+    const chunkId = buffer.toString("ascii", offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const bodyStart = offset + 8;
+    if (chunkId === "fmt " && chunkSize >= 16 && bodyStart + 16 <= buffer.length) {
+      byteRate = buffer.readUInt32LE(bodyStart + 8);
+    } else if (chunkId === "data") {
+      dataSize = Math.min(chunkSize, Math.max(0, buffer.length - bodyStart));
+      break;
+    }
+    offset = bodyStart + chunkSize + (chunkSize & 1);
+  }
+  if (byteRate <= 0 || dataSize <= 0) return 0;
+  return Math.round((dataSize / byteRate) * 1000);
+}
+
+const MASTER_CHAIN =
+  "highpass=f=75,equalizer=f=240:t=q:w=1.2:g=1.2,equalizer=f=7200:t=q:w=1.8:g=-1.5,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
+
+/**
  * Bir nechta audio bo'laklarni tabiiy pauza va ffmpeg loudnorm (-16 LUFS) bilan
  * bitta tiniq faylga birlashtiradi.
+ * Bitta bo'lak (pauseAfterMs === 0) uchun tezkor 1-pass ffmpeg ishlaydi (3x kam spawn!).
  */
 export async function stitchAndMasterAudio(
   segments: AudioSegmentBuffer[],
@@ -73,16 +104,20 @@ export async function stitchAndMasterAudio(
 
   const dir = await mkdtemp(join(tmpdir(), "ovozlab-stitch-"));
   try {
-    const normalizedWavPaths: string[] = [];
-
-    // Har bir segmentni 24kHz mono WAV ga keltirib, klik bo'lmasligi uchun qisqa fade qo'yamiz
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i];
-      const inPath = join(dir, `in_${i}.${seg.ext.replace(/[^a-z0-9]/gi, "") || "bin"}`);
-      const wavPath = join(dir, `norm_${i}.wav`);
+    // === Tezkor 1-pass yo'l: bitta segment, pauzasiz (Gapiring v2 & qisqa TTS uchun) ===
+    if (segments.length === 1 && segments[0].pauseAfterMs <= 0) {
+      const seg = segments[0];
+      const ext = seg.ext.replace(/[^a-z0-9]/gi, "") || "bin";
+      const inPath = join(dir, `in_0.${ext}`);
+      const outPath = join(dir, `final.${format}`);
       await writeFile(inPath, seg.buffer);
 
-      // Yumshoq broadcast vocal mastering (robotik/metallik keskinlikni yumshatish + kliksiz fade)
+      const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
+      const fadeFilter =
+        srcDurationMs > 60
+          ? `afade=t=in:st=0:d=0.012,afade=t=out:st=${((srcDurationMs - 22) / 1000).toFixed(3)}:d=0.022`
+          : "afade=t=in:st=0:d=0.012";
+
       await execFileAsync(
         ffmpegPath,
         [
@@ -93,7 +128,47 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          "afade=t=in:st=0:d=0.012,areverse,afade=t=in:st=0:d=0.022,areverse",
+          `${fadeFilter},${MASTER_CHAIN}`,
+          ...formatArgsForOutput(format),
+          outPath,
+        ],
+        { timeout: 120_000, windowsHide: true }
+      );
+
+      const buffer = await readFile(outPath);
+      const durationMs =
+        srcDurationMs > 0 ? srcDurationMs : await probeAudioDurationMs(buffer, format, ffmpegPath);
+      return { buffer, durationMs };
+    }
+
+    const normalizedWavPaths: string[] = [];
+    let totalDurationMs = 0;
+
+    // Har bir segmentni 24kHz mono WAV ga keltirib, klik bo'lmasligi uchun qisqa fade qo'yamiz
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const ext = seg.ext.replace(/[^a-z0-9]/gi, "") || "bin";
+      const inPath = join(dir, `in_${i}.${ext}`);
+      const wavPath = join(dir, `norm_${i}.wav`);
+      await writeFile(inPath, seg.buffer);
+
+      const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
+      const fadeFilter =
+        srcDurationMs > 60
+          ? `afade=t=in:st=0:d=0.012,afade=t=out:st=${((srcDurationMs - 22) / 1000).toFixed(3)}:d=0.022`
+          : "afade=t=in:st=0:d=0.012,areverse,afade=t=in:st=0:d=0.022,areverse";
+
+      await execFileAsync(
+        ffmpegPath,
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-i",
+          inPath,
+          "-af",
+          fadeFilter,
           "-ar",
           "24000",
           "-ac",
@@ -105,6 +180,11 @@ export async function stitchAndMasterAudio(
         { timeout: 60_000, windowsHide: true }
       );
       normalizedWavPaths.push(wavPath);
+      if (srcDurationMs > 0) {
+        totalDurationMs += srcDurationMs;
+      } else {
+        totalDurationMs = -1;
+      }
 
       if (seg.pauseAfterMs > 0) {
         const silPath = join(dir, `sil_${i}.wav`);
@@ -129,6 +209,7 @@ export async function stitchAndMasterAudio(
           { timeout: 30_000, windowsHide: true }
         );
         normalizedWavPaths.push(silPath);
+        if (totalDurationMs >= 0) totalDurationMs += seg.pauseAfterMs;
       }
     }
 
@@ -139,8 +220,6 @@ export async function stitchAndMasterAudio(
     await writeFile(concatListPath, concatContent, "utf8");
 
     const outPath = join(dir, `final.${format}`);
-    const masterChain =
-      "highpass=f=75,equalizer=f=240:t=q:w=1.2:g=1.2,equalizer=f=7200:t=q:w=1.8:g=-1.5,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
     await execFileAsync(
       ffmpegPath,
       [
@@ -155,7 +234,7 @@ export async function stitchAndMasterAudio(
         "-i",
         concatListPath,
         "-af",
-        masterChain,
+        MASTER_CHAIN,
         ...formatArgsForOutput(format),
         outPath,
       ],
@@ -163,7 +242,8 @@ export async function stitchAndMasterAudio(
     );
 
     const buffer = await readFile(outPath);
-    const durationMs = await probeAudioDurationMs(buffer, format, ffmpegPath);
+    const durationMs =
+      totalDurationMs > 0 ? totalDurationMs : await probeAudioDurationMs(buffer, format, ffmpegPath);
     return { buffer, durationMs };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);

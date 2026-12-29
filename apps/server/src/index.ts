@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { shutdownGapiringWorker } from "@ovozlab/tts-core";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -75,13 +76,21 @@ async function main() {
   runCleanup().catch(() => undefined);
   setInterval(() => runCleanup().catch(() => undefined), 6 * 60 * 60 * 1000).unref();
 
-  app.listen(appConfig.port, "0.0.0.0", () => {
+  const server = app.listen(appConfig.port, "0.0.0.0", () => {
     console.log(
       `[OvozLab] Server ishga tushdi: http://localhost:${appConfig.port} (db=${store.mode}, storage=${storage.mode})`
     );
     console.log(`[OvozLab] MCP Streamable HTTP: ${appConfig.publicBaseUrl}/mcp`);
     console.log(`[OvozLab] OpenAPI 3.1: ${appConfig.publicBaseUrl}/openapi.json`);
   });
+
+  const shutdown = () => {
+    shutdownGapiringWorker();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
 }
 
 // Testlarda import qilinganda main() ishga tushmasligi uchun

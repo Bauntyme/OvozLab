@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Pause, Play } from "lucide-react";
+import { Check, Copy, Download, Pause, Play } from "lucide-react";
 import { formatDuration } from "../api";
 import type { GenerationItem } from "../types";
 
@@ -34,6 +34,8 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
   const [rate, setRate] = useState(1);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [playError, setPlayError] = useState("");
 
   const fallback = useMemo(() => fallbackPeaks(item?.id || "ovozlab"), [item?.id]);
   const bars = peaks ?? fallback;
@@ -87,7 +89,10 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
     const audio = audioRef.current;
     if (!audio || !item) return;
     setCurrentTime(0);
+    setDuration(0);
     setPlaying(false);
+    setPlayError("");
+    audio.playbackRate = rate;
     audio.load();
     audio
       .play()
@@ -175,13 +180,35 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
     ? `${item.audioUrl}&download=1`
     : `${item.audioUrl}?download=1`;
 
+  const copyUrl = () => {
+    const absUrl = item.audioUrl.startsWith("http")
+      ? item.audioUrl
+      : `${window.location.origin}${item.audioUrl}`;
+    navigator.clipboard?.writeText(absUrl).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
   return (
-    <div className="border-t border-white/[0.08] bg-[#0E0E10] px-4 sm:px-6 py-3">
+    <div
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.code === "Space" && e.target === e.currentTarget) {
+          e.preventDefault();
+          togglePlay();
+        }
+      }}
+      className="border-t border-white/[0.08] bg-[#0E0E10] px-4 sm:px-6 py-3 focus:outline-none"
+    >
       <audio
         ref={audioRef}
         src={item.audioUrl}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onError={() => {
+          setPlaying(false);
+          setPlayError("Audio faylni ijro etib bo‘lmadi.");
+        }}
         onEnded={() => setPlaying(false)}
       />
 
@@ -202,9 +229,14 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
               <span className="font-medium text-zinc-100 truncate">{item.voiceName}</span>
               <span className="text-zinc-600">•</span>
               <span className="font-mono text-zinc-500 uppercase">{item.format}</span>
-              <span className="hidden sm:inline font-mono text-zinc-600">
+              <span className="hidden sm:inline font-mono text-zinc-500">
                 {item.modelUsed || "navoiy-tts"}
               </span>
+              {typeof item.generationMs === "number" && item.generationMs > 0 && (
+                <span className="hidden md:inline px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] font-mono text-[10px] tabular-nums text-emerald-300/90">
+                  {(item.generationMs / 1000).toFixed(1)}s
+                </span>
+              )}
             </div>
             <div className="font-mono text-[11px] tabular-nums text-zinc-400 shrink-0">
               <span className="text-zinc-100">{formatTimecode(currentTime)}</span>
@@ -232,9 +264,18 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={cycleRate}
+            title="Ijro tezligi"
             className="px-2 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-mono tabular-nums text-zinc-300 transition cursor-pointer"
           >
             {rate.toFixed(rate === 1 ? 0 : 2)}×
+          </button>
+          <button
+            onClick={copyUrl}
+            title="Audio havolasini nusxalash"
+            className="p-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-zinc-300 transition cursor-pointer"
+            aria-label="Audio havolasini nusxalash"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
           </button>
           <a
             href={downloadHref}
@@ -246,6 +287,10 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
           </a>
         </div>
       </div>
+
+      {playError && (
+        <div className="mt-2 text-[11px] font-mono text-red-300">{playError}</div>
+      )}
 
       {item.fallbackUsed && item.fallbackReason && (
         <div className="mt-2 text-[11px] font-mono text-amber-300/90">

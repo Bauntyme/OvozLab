@@ -56,7 +56,8 @@ COPY --from=builder /app/apps/server/dist apps/server/dist
 COPY --from=builder /app/apps/web/dist apps/web/dist
 COPY scripts/gapiring_synth.py scripts/gapiring_synth.py
 
-RUN mkdir -p /app/storage && chown -R node:node /app
+RUN /opt/venv/bin/python -m py_compile scripts/gapiring_synth.py \
+    && mkdir -p /app/storage && chown -R node:node /app
 USER node
 
 EXPOSE 3000
