@@ -5,11 +5,14 @@ Qo'llab-quvvatlaydi:
   - sayro      : uzlm/sayro-tts-1.7B (gated, HF_TOKEN kerak)
   - chatterbox : abbos2332/uzbek-tts (gated, HF_TOKEN kerak)
 
-MUHIM: ZeroGPU kvotani @spaces.GPU(duration=...) da e'lon qilingan vaqtdan yechadi.
-Shuning uchun duration matn uzunligiga qarab DINAMIK hisoblanadi!
+MUHIM:
+  1) Model yuklash/clone @spaces.GPU tashqarisida (CPU'da) qilinadi — 0 GPU-soniya sarflaydi!
+  2) edge-tts reference yaratish alohida thread'da ishlaydi — Gradio asyncio event loop buzilmaydi!
+  3) ZeroGPU duration matn uzunligiga qarab dinamik hisoblanadi.
 """
 
 import asyncio
+import concurrent.futures
 import hmac
 import os
 import subprocess
@@ -42,20 +45,20 @@ ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 OUT_DIR = Path(tempfile.gettempdir()) / "ovozlab_outputs"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Qiz bola va o'g'il bola ovoz profillari (startup'da 0 GPU-soniya bilan tayyorlanadi)
+# Qiz bola va o'g'il bola ovoz profillari (0Hz pitch — metallik/robotik ohangsiz!)
 VOICE_PRESETS = {
     "female_nilufar": {
         "label": "Nilufar — Qiz bola / Ayol (iliq)",
         "edge_voice": "uz-UZ-MadinaNeural",
         "edge_rate": "+0%",
-        "edge_pitch": "+0Hz",  # Pitch-shift robotik ohang beradi — faqat 0Hz!
+        "edge_pitch": "+0Hz",
         "seed_text": "Assalomu alaykum! Bugun siz bilan juda muhim va foydali mavzuni iliq suhbat shaklida ko'rib chiqamiz.",
     },
     "female_sevara": {
         "label": "Sevara — Yosh qiz bola (quvnoq)",
         "edge_voice": "uz-UZ-MadinaNeural",
         "edge_rate": "+3%",
-        "edge_pitch": "+0Hz",  # Tabiiy tembr — real odam ovozini assets/female_sevara.wav qilib yuklash eng zo'ri!
+        "edge_pitch": "+0Hz",
         "seed_text": "Salom do'stlar! Yangi g'oyalar va qiziqarli yangiliklar bilan sizlarni xursand qilishdan mamnunman!",
     },
     "male_davron": {
@@ -74,24 +77,25 @@ VOICE_PRESETS = {
     },
 }
 
-_MODEL_STATE = {"loaded": False, "backend": None, "obj": None, "paths": {}}
+_MODEL_STATE = {"prepared": False, "backend": MODEL_BACKEND, "paths": {}, "obj": None}
 
 
-def calc_gpu_duration(
-    text: str,
-    voice_preset: str = "female_nilufar",
-    emotion: str = "warm",
-    speed: float = 1.0,
-    reference_audio: Optional[str] = None,
-    secret_key: str = "",
-) -> int:
-    """
-    ZeroGPU kvotasini tejash uchun dinamik duration (soniya).
-    Qisqa gap -> 12s, o'rtacha -> 22s, uzun (450+ belgi) -> 45s.
-    """
+def calc_gpu_duration(text: str, ref_path: str, emotion: str, speed: float) -> int:
+    """ZeroGPU kvotasini tejash uchun dinamik duration (soniya)."""
     length = len((text or "").strip())
-    seconds = 10 + int(length / 32)
-    return max(12, min(60, seconds))
+    return max(15, min(60, 12 + int(length / 28)))
+
+
+def _run_edge_tts_isolated(text: str, voice: str, rate: str, pitch: str, mp3_path: str):
+    """Alohida thread'da asyncio.run() — main thread Gradio event loop'iga tegmaydi!"""
+    import edge_tts
+
+    async def _gen():
+        comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
+        await comm.save(mp3_path)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(lambda: asyncio.run(_gen())).result(timeout=60)
 
 
 def _ensure_preset_wav(preset_id: str) -> str:
@@ -100,21 +104,14 @@ def _ensure_preset_wav(preset_id: str) -> str:
     if wav_path.exists() and wav_path.stat().st_size > 1000:
         return str(wav_path)
 
-    # Custom fayl bo'lmasa CPU'da edge-tts bilan toza 24kHz mono reference yaratamiz (0 GPU-soniya!)
-    import edge_tts
-
     mp3_path = ASSETS_DIR / f"{preset_id}.mp3"
-
-    async def _gen():
-        comm = edge_tts.Communicate(
-            meta["seed_text"],
-            meta["edge_voice"],
-            rate=meta["edge_rate"],
-            pitch=meta["edge_pitch"],
-        )
-        await comm.save(str(mp3_path))
-
-    asyncio.run(_gen())
+    _run_edge_tts_isolated(
+        meta["seed_text"],
+        meta["edge_voice"],
+        meta["edge_rate"],
+        meta["edge_pitch"],
+        str(mp3_path),
+    )
     subprocess.run(
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -132,7 +129,21 @@ def _check_secret(candidate: str) -> bool:
     return hmac.compare_digest(API_SECRET, (candidate or "").strip())
 
 
-def _setup_navoiy():
+def _prepare_files_on_cpu():
+    """Og'ir git clone / snapshot_download / pip install CPU'da (0 GPU-soniya!)."""
+    if _MODEL_STATE["prepared"]:
+        return
+
+    if MODEL_BACKEND == "sayro":
+        _MODEL_STATE["prepared"] = True
+        _MODEL_STATE["backend"] = "sayro"
+        return
+
+    if MODEL_BACKEND == "chatterbox":
+        _MODEL_STATE["prepared"] = True
+        _MODEL_STATE["backend"] = "chatterbox"
+        return
+
     from huggingface_hub import snapshot_download
 
     cosy_dir = BASE_DIR / "CosyVoice"
@@ -152,10 +163,9 @@ def _setup_navoiy():
             ["git", "-C", str(cosy_dir), "submodule", "update", "--init", "--recursive"],
             check=True,
         )
-        subprocess.run(
-            [sys.executable, "-m", "pip", "install", "-q", "-r", str(cosy_dir / "requirements.txt")],
-            check=True,
-        )
+        req_cosy = cosy_dir / "requirements.txt"
+        if req_cosy.exists():
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req_cosy)], check=True)
 
     if not navoiy_dir.exists():
         snapshot_download(
@@ -163,9 +173,9 @@ def _setup_navoiy():
             local_dir=str(navoiy_dir),
             token=HF_TOKEN,
         )
-        req_file = navoiy_dir / "requirements.txt"
-        if req_file.exists():
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req_file)], check=True)
+        req_nav = navoiy_dir / "requirements.txt"
+        if req_nav.exists():
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req_nav)], check=True)
 
     if not base_model_dir.exists():
         snapshot_download(
@@ -175,7 +185,7 @@ def _setup_navoiy():
             token=HF_TOKEN,
         )
 
-    _MODEL_STATE["loaded"] = True
+    _MODEL_STATE["prepared"] = True
     _MODEL_STATE["backend"] = "navoiy"
     _MODEL_STATE["paths"] = {
         "cosy_dir": str(cosy_dir),
@@ -185,35 +195,58 @@ def _setup_navoiy():
     }
 
 
-def _load_backend_if_needed():
-    if _MODEL_STATE["loaded"]:
-        return
+@spaces.GPU(duration=calc_gpu_duration)
+def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> str:
+    out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
+    backend = _MODEL_STATE["backend"]
 
-    if MODEL_BACKEND == "sayro":
+    if backend == "sayro":
         import torch
         from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
 
-        tts = Qwen3TTSModel.from_pretrained(
-            "uzlm/sayro-tts-1.7B",
-            device_map="cuda:0",
-            torch_dtype=torch.float16,
-            token=HF_TOKEN,
+        if _MODEL_STATE["obj"] is None:
+            _MODEL_STATE["obj"] = Qwen3TTSModel.from_pretrained(
+                "uzlm/sayro-tts-1.7B",
+                device_map="cuda:0",
+                torch_dtype=torch.float16,
+                token=HF_TOKEN,
+            )
+        audio_arr, sr = _MODEL_STATE["obj"].generate(
+            text=text,
+            language="uz",
+            style=emotion or "neutral",
         )
-        _MODEL_STATE.update({"loaded": True, "backend": "sayro", "obj": tts})
-        return
+        sf.write(str(out_wav), audio_arr, sr)
+        return str(out_wav)
 
-    if MODEL_BACKEND == "chatterbox":
+    if backend == "chatterbox":
+        import torchaudio as ta
         from chatterbox.tts import ChatterboxTTS
 
-        tts = ChatterboxTTS.from_pretrained(device="cuda")
-        _MODEL_STATE.update({"loaded": True, "backend": "chatterbox", "obj": tts})
-        return
+        if _MODEL_STATE["obj"] is None:
+            _MODEL_STATE["obj"] = ChatterboxTTS.from_pretrained(device="cuda")
+        wav_tensor = _MODEL_STATE["obj"].generate(text=text, audio_prompt_path=ref_path)
+        ta.save(str(out_wav), wav_tensor, sample_rate=24000)
+        return str(out_wav)
 
-    # Default: aisha-org/navoiy-tts (Apache-2.0, ungated!)
-    _setup_navoiy()
+    paths = _MODEL_STATE["paths"]
+    subprocess.run(
+        [
+            sys.executable,
+            paths["inference_py"],
+            "--cosyvoice-dir", paths["cosy_dir"],
+            "--base-model-dir", paths["base_model_dir"],
+            "--checkpoint", paths["checkpoint"],
+            "--reference", ref_path,
+            "--text", text,
+            "--emotion", emotion or "warm",
+            "--output", str(out_wav),
+        ],
+        check=True,
+    )
+    return str(out_wav)
 
 
-@spaces.GPU(duration=calc_gpu_duration)
 def synthesize(
     text: str,
     voice_preset: str = "female_nilufar",
@@ -222,6 +255,7 @@ def synthesize(
     reference_audio: Optional[str] = None,
     secret_key: str = "",
 ):
+    # Secret va matn tekshiruvi GPU'dan OLDIN (0 GPU-soniya!)
     if not _check_secret(secret_key):
         return None, "Ruxsat yo'q: HF_SPACE_API_SECRET noto'g'ri."
 
@@ -229,55 +263,28 @@ def synthesize(
     if not clean_text:
         return None, "Matn bo'sh."
 
-    _load_backend_if_needed()
-    ref_path = reference_audio if reference_audio else _ensure_preset_wav(voice_preset)
-    out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
-    backend = _MODEL_STATE["backend"]
-
     try:
-        if backend == "sayro":
-            audio_arr, sr = _MODEL_STATE["obj"].generate(
-                text=clean_text,
-                language="uz",
-                style=emotion or "neutral",
-            )
-            sf.write(str(out_wav), audio_arr, sr)
-        elif backend == "chatterbox":
-            import torchaudio as ta
-
-            wav_tensor = _MODEL_STATE["obj"].generate(
-                text=clean_text,
-                audio_prompt_path=ref_path,
-            )
-            ta.save(str(out_wav), wav_tensor, sample_rate=24000)
-        else:
-            paths = _MODEL_STATE["paths"]
-            subprocess.run(
-                [
-                    sys.executable,
-                    paths["inference_py"],
-                    "--cosyvoice-dir", paths["cosy_dir"],
-                    "--base-model-dir", paths["base_model_dir"],
-                    "--checkpoint", paths["checkpoint"],
-                    "--reference", ref_path,
-                    "--text", clean_text,
-                    "--emotion", emotion or "warm",
-                    "--output", str(out_wav),
-                ],
-                check=True,
-            )
-
-        return str(out_wav), f"OK ({backend}, {voice_preset}, {emotion})"
+        # Model fayllari CPU'da tayyorlanadi (0 GPU-soniya!)
+        _prepare_files_on_cpu()
+        ref_path = reference_audio if reference_audio else _ensure_preset_wav(voice_preset)
+        out_wav = _run_gpu_inference(clean_text, ref_path, emotion or "warm", float(speed or 1.0))
+        return out_wav, f"OK ({_MODEL_STATE['backend']}, {voice_preset}, {emotion})"
     except Exception as exc:
         return None, f"Sintez xatosi: {exc}"
 
 
-# Pre-generate default female & male reference clips at startup (CPU only)
+# Main thread'da seed reference tayyorlash (isolated thread orqali Gradio loop buzilmaydi!)
 for _preset in VOICE_PRESETS:
     try:
         _ensure_preset_wav(_preset)
     except Exception as _e:
-        print(f"[OvozLab Space] Seed reference tayyorlashda ogohlantirish ({_preset}): {_e}")
+        print(f"[OvozLab Space] Seed reference ogohlantirish ({_preset}): {_e}")
+
+# Yangi toza event loop kafolati
+try:
+    asyncio.get_event_loop()
+except RuntimeError:
+    asyncio.set_event_loop(asyncio.new_event_loop())
 
 with gr.Blocks(title="OvozLab — Uzbek ZeroGPU TTS", theme=gr.themes.Soft()) as demo:
     gr.Markdown(
@@ -318,4 +325,4 @@ with gr.Blocks(title="OvozLab — Uzbek ZeroGPU TTS", theme=gr.themes.Soft()) as
     )
 
 if __name__ == "__main__":
-    demo.queue(max_size=12).launch()
+    demo.queue(max_size=12).launch(ssr_mode=False)
