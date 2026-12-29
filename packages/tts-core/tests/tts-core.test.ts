@@ -3,8 +3,10 @@ import {
   BUILTIN_VOICES,
   computeCacheKey,
   findFallbackEdgeVoice,
+  findFallbackHfVoice,
   isEdgeTtsAvailable,
   isFfmpegAvailable,
+  resolveProvider,
   synthesizeSpeech,
   validateElevenLabsModelForUzbek,
 } from "../src/index.js";
@@ -17,6 +19,21 @@ describe("tts-core", () => {
     expect(males.length).toBeGreaterThanOrEqual(2);
     expect(findFallbackEdgeVoice("female").providerVoiceId).toBe("uz-UZ-MadinaNeural");
     expect(findFallbackEdgeVoice("male").providerVoiceId).toBe("uz-UZ-SardorNeural");
+    expect(BUILTIN_VOICES[0].id).toBe("hf-nilufar");
+    expect(findFallbackHfVoice("female").id).toBe("hf-nilufar");
+    expect(findFallbackHfVoice("male").id).toBe("hf-davron");
+  });
+
+  it("forces hf_space and never routes to edge_tts when disabled", () => {
+    const edgeVoice = BUILTIN_VOICES.find((v) => v.id === "uz-madina")!;
+    const cfg = {
+      defaultProvider: "hf_space" as const,
+      enableEdgeTts: false,
+      edgeTtsPython: "python3",
+      hfSpaceUrl: "https://example.gradio.live",
+    };
+    expect(resolveProvider("auto", edgeVoice, cfg)).toBe("hf_space");
+    expect(resolveProvider("edge_tts", edgeVoice, cfg)).toBe("hf_space");
   });
 
   it("blocks eleven_multilingual_v2 for Uzbek and accepts v4/v3/flash_v2_5", () => {

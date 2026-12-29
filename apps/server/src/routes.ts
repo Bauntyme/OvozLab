@@ -321,10 +321,11 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.post("/api/v1/tts", authMw, async (req: Request, res: Response) => {
+    const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
     const schema = z.object({
       text: z.string().min(1).max(60000),
-      voiceId: z.string().optional().default("uz-madina"),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default("auto"),
+      voiceId: z.string().optional().default(preferHf ? "hf-nilufar" : "uz-madina"),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(preferHf ? "hf_space" : "auto"),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -366,6 +367,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.post("/api/v1/dialogue", authMw, async (req: Request, res: Response) => {
+    const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
     const schema = z.object({
       lines: z
         .array(
@@ -381,7 +383,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         )
         .min(1)
         .max(50),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default("auto"),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(preferHf ? "hf_space" : "auto"),
       model: z.string().optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),

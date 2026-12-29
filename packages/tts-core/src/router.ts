@@ -16,7 +16,7 @@ import {
   type SynthesizeResult,
   type VoiceInfo,
 } from "./types.js";
-import { BUILTIN_VOICES, findFallbackEdgeVoice } from "./voices.js";
+import { BUILTIN_VOICES, findFallbackEdgeVoice, findFallbackHfVoice } from "./voices.js";
 
 /**
  * HF ZeroGPU kvotasini tejash uchun bir xil hissiyotli qo'shni chunk'larni
@@ -94,7 +94,9 @@ export function resolveProvider(
   }
 
   if (pref === "edge_tts") {
-    return "edge_tts";
+    if (config.enableEdgeTts) return "edge_tts";
+    if (config.hfSpaceUrl?.trim()) return "hf_space";
+    throw new Error("Edge-TTS o\u2018chirilgan va HF_SPACE_URL sozlanmagan.");
   }
 
   // auto: foydalanuvchi tanlagan ovozning o'z provayderi sozlangan bo'lsa undan boshlaymiz
@@ -172,20 +174,22 @@ export async function synthesizeSpeech(
   let fallbackReason: string | undefined;
   let modelUsed =
     targetProvider === "hf_space"
-      ? "navoiy-tts (ZeroGPU)"
+      ? "navoiy-tts (GPU)"
       : targetProvider === "elevenlabs"
         ? validateElevenLabsModelForUzbek(req.model)
         : "edge-tts-neural";
 
+  let effectiveVoice = voice;
   const segments: AudioSegmentBuffer[] = [];
 
   if (targetProvider === "hf_space") {
+    effectiveVoice = voice.provider === "hf_space" ? voice : findFallbackHfVoice(voice.gender);
     const batched = batchChunksForGpu(plan.chunks, 450);
     try {
       for (const chunk of batched) {
         const res = await synthesizeWithHfSpace({
           text: chunk.text,
-          voice,
+          voice: effectiveVoice,
           emotion: chunk.emotion,
           speed,
           config,
@@ -206,6 +210,7 @@ export async function synthesizeSpeech(
       providerUsed = "edge_tts";
       modelUsed = "edge-tts-neural (fallback)";
       const edgeVoice = findFallbackEdgeVoice(voice.gender);
+      effectiveVoice = edgeVoice;
       for (const chunk of plan.chunks) {
         const mp3 = await synthesizeWithEdgeTts({
           text: chunk.text,
@@ -259,8 +264,8 @@ export async function synthesizeSpeech(
     charCount: plan.totalChars,
     providerUsed,
     modelUsed,
-    voiceId: voice.id,
-    voiceName: voice.name,
+    voiceId: effectiveVoice.id,
+    voiceName: effectiveVoice.name,
     fallbackUsed,
     fallbackReason,
     cacheKey,

@@ -47,7 +47,11 @@ export async function getAllVoices(
     }
   }
 
-  return [...customVoices, ...BUILTIN_VOICES, ...elevenVoices];
+  const builtin = appConfig.provider.enableEdgeTts
+    ? BUILTIN_VOICES
+    : BUILTIN_VOICES.filter((v) => v.provider !== "edge_tts");
+
+  return [...customVoices, ...builtin, ...elevenVoices];
 }
 
 export function buildAudioPublicUrl(baseUrl: string, record: GenerationRecord): string {
@@ -181,9 +185,13 @@ export function createOvozLabMcpServer(
     version: "1.0.0",
   });
 
+  const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
+  const defaultVoiceId = preferHf ? "hf-nilufar" : "uz-madina";
+  const defaultProvider = preferHf ? ("hf_space" as const) : ("auto" as const);
+
   server.tool(
     "list_voices",
-    "OvozLab'dagi barcha o'zbekcha ovozlarni ro'yxatini qaytaradi (qiz bola/ayol va o'g'il bola/erkak).",
+    "OvozLab'dagi barcha o'zbekcha ovozlarni ro'yxatini qaytaradi (qiz bola/ayol va o'g'il bola/erkak). Asosiy sifatli GPU ovozlar: hf-nilufar, hf-sevara (qiz bola), hf-davron, hf-umid (erkak).",
     {
       gender: z.enum(["female", "male"]).optional().describe("female = qiz bola/ayol, male = o'g'il bola/erkak"),
       provider: z.enum(["hf_space", "edge_tts", "elevenlabs"]).optional(),
@@ -191,7 +199,11 @@ export function createOvozLabMcpServer(
     async ({ gender, provider }) => {
       let voices = await getAllVoices(store, baseUrl, userId);
       if (gender) voices = voices.filter((v) => v.gender === gender);
-      if (provider) voices = voices.filter((v) => v.provider === provider);
+      if (provider) {
+        voices = voices.filter((v) => v.provider === provider);
+      } else if (preferHf && (appConfig.provider.defaultProvider === "hf_space" || !appConfig.provider.enableEdgeTts)) {
+        voices = voices.filter((v) => v.provider !== "edge_tts");
+      }
       return {
         content: [
           {
@@ -242,16 +254,16 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "O'zbekcha matnni tiniq audio faylga aylantiradi va HTTPS havola qaytaradi. Qiz bola ovozlari: uz-madina, uz-malika, uz-nigora, hf-nilufar, hf-sevara. Erkak ovozlari: uz-sardor, uz-bobur, hf-davron, hf-umid.",
+    "O'zbekcha matnni tiniq audio faylga aylantiradi va HTTPS havola qaytaradi. Doim Navoiy TTS GPU (provider='hf_space') ovozlarini ishlating: qiz bola hf-nilufar / hf-sevara; erkak hf-davron / hf-umid. edge_tts (uz-*) ni faqat foydalanuvchi alohida so'rasa tanlang.",
     {
       text: z.string().min(1).max(50000),
-      voiceId: z.string().optional().default("uz-madina"),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default("auto"),
+      voiceId: z.string().optional().default(defaultVoiceId),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(defaultProvider),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
         .optional()
-        .default("neutral"),
+        .default("warm"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
@@ -294,7 +306,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_dialogue",
-    "Bir nechta diktor (masalan, qiz bola + o'g'il bola) ishtirokidagi dialog yoki podkastni bitta tiniq audio faylga birlashtiradi.",
+    "Bir nechta diktor (masalan, qiz bola hf-nilufar + o'g'il bola hf-davron) ishtirokidagi dialog yoki podkastni bitta tiniq audio faylga birlashtiradi. Doim Navoiy TTS GPU (provider='hf_space') ishlating.",
     {
       lines: z
         .array(
@@ -310,10 +322,11 @@ export function createOvozLabMcpServer(
         )
         .min(1)
         .max(40),
+      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(defaultProvider),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
-    async ({ lines, format, speed }) => {
+    async ({ lines, provider, format, speed }) => {
       const [voices, rules] = await Promise.all([
         getAllVoices(store, baseUrl, userId),
         store.listRules(userId),
@@ -321,6 +334,7 @@ export function createOvozLabMcpServer(
       const res = await synthesizeDialogue(
         {
           lines,
+          provider,
           format,
           speed,
           customRules: rules.map((r) => ({
@@ -526,7 +540,7 @@ export function createOvozLabMcpServer(
           role: "user",
           content: {
             type: "text",
-            text: `"${topic}" mavzusida 6–8 qatorli qiziqarli o'zbekcha podkast dialogi yozib ber va uni OvozLab synthesize_dialogue tool orqali qiz bola (uz-madina yoki hf-nilufar) va erkak (uz-sardor yoki hf-davron) ovozlarida audio qilib yarat.`,
+            text: `"${topic}" mavzusida 6–8 qatorli qiziqarli o'zbekcha podkast dialogi yozib ber va uni OvozLab synthesize_dialogue tool orqali provider='hf_space' bilan qiz bola (hf-nilufar yoki hf-sevara) va erkak (hf-davron yoki hf-umid) ovozlarida audio qilib yarat.`,
           },
         },
       ],

@@ -1,7 +1,61 @@
 import type { VoiceGender, VoiceInfo } from "./types.js";
 
 export const BUILTIN_VOICES: VoiceInfo[] = [
-  // === Edge-TTS (bepul, kalit shart emas, darhol ishlaydi) ===
+  // === Navoiy TTS GPU (Colab T4 / Lightning / HF Space — asosiy, eng tabiiy ovozlar) ===
+  {
+    id: "hf-nilufar",
+    provider: "hf_space",
+    providerVoiceId: "female_nilufar",
+    name: "Nilufar (AI)",
+    gender: "female",
+    ageLabelUz: "Qiz bola / Ayol",
+    styleLabelUz: "Hissiyotli (Navoiy GPU)",
+    descriptionUz: "Navoiy TTS GPU serveridagi hissiyotli qiz bola ovozi. Murakkab gap, rus/ingliz atamalar va iliq intonatsiya bilan.",
+    languages: ["uz", "ru", "en"],
+    supportsEmotions: true,
+    isCloned: false,
+  },
+  {
+    id: "hf-sevara",
+    provider: "hf_space",
+    providerVoiceId: "female_sevara",
+    name: "Sevara (AI)",
+    gender: "female",
+    ageLabelUz: "Yosh qiz bola",
+    styleLabelUz: "Quvnoq (Navoiy GPU)",
+    descriptionUz: "Yengil va quvnoq yosh qiz bola ovozi. Dialog, hikoya va ijtimoiy tarmoq videolari uchun.",
+    languages: ["uz", "ru", "en"],
+    supportsEmotions: true,
+    isCloned: false,
+  },
+  {
+    id: "hf-davron",
+    provider: "hf_space",
+    providerVoiceId: "male_davron",
+    name: "Davron (AI)",
+    gender: "male",
+    ageLabelUz: "Yigit / Erkak",
+    styleLabelUz: "Hissiyotli (Navoiy GPU)",
+    descriptionUz: "Navoiy TTS GPU serveridagi tabiiy erkak ovozi. Audiokitob, podkast va murakkab matnlar uchun.",
+    languages: ["uz", "ru", "en"],
+    supportsEmotions: true,
+    isCloned: false,
+  },
+  {
+    id: "hf-umid",
+    provider: "hf_space",
+    providerVoiceId: "male_umid",
+    name: "Umid (AI)",
+    gender: "male",
+    ageLabelUz: "Hikoyachi erkak",
+    styleLabelUz: "Sokin (Navoiy GPU)",
+    descriptionUz: "Chuqur va bosiq audiokitob hikoyachi ovozi.",
+    languages: ["uz", "ru", "en"],
+    supportsEmotions: true,
+    isCloned: false,
+  },
+
+  // === Edge-TTS (bepul zaxira, faqat ENABLE_EDGE_TTS=true bo'lganda) ===
   {
     id: "uz-madina",
     provider: "edge_tts",
@@ -77,63 +131,14 @@ export const BUILTIN_VOICES: VoiceInfo[] = [
     edgeRateOffset: -3,
     edgePitchHz: 0, // Pitch-shift robotik metallik tovush beradi — 0Hz eng tabiiy!
   },
-
-  // === Hugging Face ZeroGPU (Navoiy TTS / Sayro / Chatterbox) ===
-  {
-    id: "hf-nilufar",
-    provider: "hf_space",
-    providerVoiceId: "female_nilufar",
-    name: "Nilufar (AI)",
-    gender: "female",
-    ageLabelUz: "Qiz bola / Ayol",
-    styleLabelUz: "Hissiyotli (HF GPU)",
-    descriptionUz: "Hugging Face ZeroGPU Space\u2019dagi hissiyotli qiz bola ovozi. Murakkab gap, rus/ingliz atamalar va iliq intonatsiya bilan.",
-    languages: ["uz", "ru", "en"],
-    supportsEmotions: true,
-    isCloned: false,
-  },
-  {
-    id: "hf-sevara",
-    provider: "hf_space",
-    providerVoiceId: "female_sevara",
-    name: "Sevara (AI)",
-    gender: "female",
-    ageLabelUz: "Yosh qiz bola",
-    styleLabelUz: "Quvnoq (HF GPU)",
-    descriptionUz: "Yengil va quvnoq yosh qiz bola ovozi. Dialog, hikoya va ijtimoiy tarmoq videolari uchun.",
-    languages: ["uz", "ru", "en"],
-    supportsEmotions: true,
-    isCloned: false,
-  },
-  {
-    id: "hf-davron",
-    provider: "hf_space",
-    providerVoiceId: "male_davron",
-    name: "Davron (AI)",
-    gender: "male",
-    ageLabelUz: "Yigit / Erkak",
-    styleLabelUz: "Hissiyotli (HF GPU)",
-    descriptionUz: "Hugging Face ZeroGPU Space\u2019dagi tabiiy erkak ovozi. Audiokitob, podkast va murakkab matnlar uchun.",
-    languages: ["uz", "ru", "en"],
-    supportsEmotions: true,
-    isCloned: false,
-  },
-  {
-    id: "hf-umid",
-    provider: "hf_space",
-    providerVoiceId: "male_umid",
-    name: "Umid (AI)",
-    gender: "male",
-    ageLabelUz: "Hikoyachi erkak",
-    styleLabelUz: "Sokin (HF GPU)",
-    descriptionUz: "Chuqur va bosiq audiokitob hikoyachi ovozi.",
-    languages: ["uz", "ru", "en"],
-    supportsEmotions: true,
-    isCloned: false,
-  },
 ];
 
 export function findFallbackEdgeVoice(gender: VoiceGender): VoiceInfo {
   const id = gender === "female" ? "uz-madina" : "uz-sardor";
+  return BUILTIN_VOICES.find((v) => v.id === id) ?? BUILTIN_VOICES[0];
+}
+
+export function findFallbackHfVoice(gender: VoiceGender): VoiceInfo {
+  const id = gender === "female" ? "hf-nilufar" : "hf-davron";
   return BUILTIN_VOICES.find((v) => v.id === id) ?? BUILTIN_VOICES[0];
 }
