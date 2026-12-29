@@ -450,6 +450,23 @@ def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> 
 
         torchaudio.load = _safe_ta_load
 
+        # Training-only module stubs (cosyvoice.dataset.processor import qiladi, inference'da ishlatilmaydi!)
+        import types
+        if "pyworld" not in sys.modules:
+            try:
+                import pyworld  # noqa: F401
+            except ModuleNotFoundError:
+                sys.modules["pyworld"] = types.ModuleType("pyworld")
+        if "pyarrow.parquet" not in sys.modules:
+            try:
+                import pyarrow.parquet  # noqa: F401
+            except ModuleNotFoundError:
+                _pa = types.ModuleType("pyarrow")
+                _pq = types.ModuleType("pyarrow.parquet")
+                _pa.parquet = _pq
+                sys.modules["pyarrow"] = _pa
+                sys.modules["pyarrow.parquet"] = _pq
+
         out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
         backend = _STATE["backend"]
 
