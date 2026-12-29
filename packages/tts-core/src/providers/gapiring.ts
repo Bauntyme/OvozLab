@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline";
+import { Client } from "@gradio/client";
 import { DRAMA_EMOTIONS, type EmotionKey } from "@ovozlab/uzbek-nlp";
 import type { ProviderConfig, VoiceInfo } from "../types.js";
 
@@ -63,6 +64,7 @@ interface WorkerState {
 let activeWorker: WorkerState | null = null;
 let queueTail: Promise<void> = Promise.resolve();
 let warmingInFlight: Promise<void> | null = null;
+let cachedGradioClient: { url: string; client: Client } | null = null;
 
 const HESITANT_MANNERS = new Set([
   "neutral",
@@ -477,11 +479,85 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+function isGradioSpaceUrl(url: string): boolean {
+  return /\.(hf\.space|gradio\.live)(?:\/|$)/i.test(url.trim());
+}
+
+async function getGradioClient(url: string, hfToken?: string): Promise<Client> {
+  const cleanUrl = url.replace(/\/+$/, "");
+  if (cachedGradioClient && cachedGradioClient.url === cleanUrl) {
+    return cachedGradioClient.client;
+  }
+  const client = await Client.connect(cleanUrl, {
+    hf_token: hfToken ? (`hf_${hfToken.replace(/^hf_/, "")}` as `hf_${string}`) : undefined,
+  });
+  cachedGradioClient = { url: cleanUrl, client };
+  return client;
+}
+
+async function synthesizeViaGradioSpace(
+  url: string,
+  secret: string | undefined,
+  hfToken: string | undefined,
+  payload: Record<string, unknown>
+): Promise<{ buffer: Buffer; ext: string }> {
+  let client: Client;
+  try {
+    client = await getGradioClient(url, hfToken);
+  } catch {
+    cachedGradioClient = null;
+    client = await getGradioClient(url, hfToken);
+  }
+
+  let result;
+  try {
+    result = await client.predict("/gapiring_synth", [
+      JSON.stringify(payload),
+      secret || "",
+    ]);
+  } catch (err) {
+    cachedGradioClient = null;
+    throw err;
+  }
+
+  const data = Array.isArray(result.data) ? result.data : [result.data];
+  const fileOutput = data[0] as { url?: string; path?: string } | string | undefined;
+  const audioUrl =
+    typeof fileOutput === "string"
+      ? fileOutput
+      : fileOutput && typeof fileOutput === "object"
+        ? fileOutput.url
+        : undefined;
+
+  if (!audioUrl) {
+    const errRaw = typeof data[1] === "string" ? data[1] : "HF Space Gapiring audio qaytarmadi.";
+    throw new Error(errRaw);
+  }
+
+  const headers: Record<string, string> = {};
+  if (hfToken) headers.Authorization = `Bearer ${hfToken}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+  try {
+    const res = await fetch(audioUrl, { headers, signal: controller.signal });
+    if (!res.ok) throw new Error(`HF Gapiring audio HTTP ${res.status}`);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length < 100) throw new Error("HF Gapiring bo\u2018sh audio qaytardi.");
+    return { buffer, ext: "wav" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function synthesizeViaRemoteWorker(
   url: string,
   secret: string | undefined,
+  hfToken: string | undefined,
   payload: Record<string, unknown>
 ): Promise<{ buffer: Buffer; ext: string }> {
+  if (isGradioSpaceUrl(url)) {
+    return synthesizeViaGradioSpace(url, secret, hfToken, payload);
+  }
   const endpoint = `${url.replace(/\/+$/, "")}/synthesize`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
@@ -511,7 +587,7 @@ async function synthesizeViaRemoteWorker(
 }
 
 /**
- * Remote tezkor Gapiring worker (masalan, HF CPU Basic 2 vCPU / 16 GB RAM) bo'lsa uni ping qiladi,
+ * Remote tezkor Gapiring worker (HF Space Gradio CPU yoki FastAPI Docker) bo'lsa uni qizdiradi,
  * aks holda lokal Python worker + m1/f1 ovoz KV holatini oldindan qizdirib qo'yadi.
  */
 export function warmupGapiringWorker(config: ProviderConfig): Promise<void> {
@@ -520,6 +596,22 @@ export function warmupGapiringWorker(config: ProviderConfig): Promise<void> {
 
   const remoteUrl = config.gapiringWorkerUrl?.trim();
   if (remoteUrl) {
+    if (isGradioSpaceUrl(remoteUrl)) {
+      warmingInFlight = getGradioClient(remoteUrl, config.hfToken)
+        .then((client) =>
+          client.predict("/gapiring_warm", [
+            config.gapiringWorkerSecret || config.hfSpaceApiSecret || "",
+          ])
+        )
+        .then(() => undefined)
+        .catch(() => {
+          cachedGradioClient = null;
+        })
+        .finally(() => {
+          warmingInFlight = null;
+        });
+      return warmingInFlight;
+    }
     warmingInFlight = fetch(`${remoteUrl.replace(/\/+$/, "")}/warm`, {
       method: "POST",
       headers: config.gapiringWorkerSecret
@@ -586,13 +678,14 @@ export async function synthesizeWithGapiring(
     normalize,
   };
 
-  // === Tezkor masofaviy worker (masalan, HF CPU Basic 2 vCPU / 16 GB RAM) ===
+  // === Tezkor masofaviy worker (HF Space Gradio CPU yoki FastAPI Docker) ===
   const remoteUrl = options.config.gapiringWorkerUrl?.trim();
   if (remoteUrl) {
     try {
       return await synthesizeViaRemoteWorker(
         remoteUrl,
-        options.config.gapiringWorkerSecret,
+        options.config.gapiringWorkerSecret || options.config.hfSpaceApiSecret,
+        options.config.hfToken,
         payload
       );
     } catch (remoteErr) {

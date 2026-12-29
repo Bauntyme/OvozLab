@@ -15,17 +15,41 @@ function mapEmotionForNavoiy(emotion: EmotionKey): string {
   switch (emotion) {
     case "happy":
     case "laughs":
+    case "joking":
+    case "grateful":
       return "happy";
     case "excited":
+    case "heroic":
+      return "excited";
     case "surprised":
-      return emotion;
+    case "curious":
+      return "surprised";
     case "warm":
+    case "empathetic":
+    case "romantic":
+    case "storyteller":
+    case "monologue":
+    case "persuasive":
       return "warm";
     case "whisper":
       return "whispers";
     case "sad":
+    case "heartbroken":
+    case "drama":
       return "sad";
+    case "suspense":
+    case "fearful":
+    case "worried":
+    case "confused":
+    case "hurried":
+      return "nervous";
+    case "tired":
+    case "elderly":
+      return "tired";
+    case "sceptical":
+      return "sarcastic";
     case "angry":
+    case "irritated":
       return "angry";
     case "calm":
     case "serious":

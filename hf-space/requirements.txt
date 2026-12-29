@@ -20,7 +20,9 @@ librosa==0.10.2
 lightning==2.2.4
 modelscope>=1.20.0
 networkx==3.1
-onnxruntime>=1.19.0,<1.22
+onnxruntime>=1.23,<1.25
+tokenizers>=0.21,<0.22
+gapiring==0.2.1
 openai-whisper>=20250625
 pyarrow>=18.0.0
 regex>=2024.0.0

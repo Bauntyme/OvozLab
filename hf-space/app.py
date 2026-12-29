@@ -23,11 +23,15 @@ import random
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import uuid
+import wave
 from pathlib import Path
 from typing import Optional
 
 import gradio as gr
+import numpy as np
 import soundfile as sf
 
 try:
@@ -586,6 +590,151 @@ def synthesize(
         return None, f"Sintez xatosi: {exc}"
 
 
+# === Gapiring v2 Fast CPU Engine (0 ZeroGPU kvota — to'liq CPU'da, doim issiq!) ===
+_GP_LOCK = threading.Lock()
+_GP_STATE = {"tts": None, "model": None, "load_ms": 0}
+_GP_DEFAULT_MODEL = os.getenv("GAPIRING_MODEL", "edge").strip().lower()
+if _GP_DEFAULT_MODEL not in ("edge", "large", "nano"):
+    _GP_DEFAULT_MODEL = "edge"
+_GP_THREADS = max(1, min(8, int(os.getenv("GAPIRING_THREADS", "2"))))
+_GP_CHUNK_FRAMES = max(3, min(32, int(os.getenv("GAPIRING_CHUNK_FRAMES", "16"))))
+_GP_HESITANT_MANNERS = ("neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing")
+
+
+def _load_gapiring_cpu(model_name: str):
+    if _GP_STATE["tts"] is not None and _GP_STATE["model"] == model_name:
+        return _GP_STATE["tts"]
+
+    from gapiring import Gapiring
+
+    t0 = time.perf_counter()
+    instance = Gapiring(model_name, threads=_GP_THREADS, normalize="literary")
+    inner = getattr(instance, "_tts", None)
+    if inner is not None and hasattr(inner, "voice_state"):
+        for v in getattr(instance, "voices", ("m1", "f1")):
+            try:
+                inner.voice_state(v)
+            except Exception:
+                pass
+    _GP_STATE["tts"] = instance
+    _GP_STATE["model"] = model_name
+    _GP_STATE["load_ms"] = round((time.perf_counter() - t0) * 1000)
+    print(f"[OvozLab Gapiring CPU] Loaded {model_name} in {_GP_STATE['load_ms']}ms", flush=True)
+    return instance
+
+
+def gapiring_warm(secret_key: str = "") -> str:
+    if not _check_secret(secret_key):
+        return json.dumps({"ok": False, "error": "Ruxsat yo'q: secret noto'g'ri."})
+    try:
+        with _GP_LOCK:
+            _load_gapiring_cpu(_GP_DEFAULT_MODEL)
+        return json.dumps({"ok": True, "model": _GP_STATE["model"], "loadMs": _GP_STATE["load_ms"]})
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
+
+def gapiring_synth(payload_json: str, secret_key: str = ""):
+    """NO @spaces.GPU decorator — runs 100% on HF Space CPU (0 GPU quota used!)."""
+    if not _check_secret(secret_key):
+        return None, json.dumps({"ok": False, "error": "Ruxsat yo'q: HF_SPACE_API_SECRET noto'g'ri."})
+
+    try:
+        payload = json.loads(payload_json or "{}")
+    except Exception as exc:
+        return None, json.dumps({"ok": False, "error": f"JSON xatosi: {exc}"})
+
+    text = str(payload.get("text") or "").strip()
+    if not text:
+        return None, json.dumps({"ok": False, "error": "Matn bo'sh."})
+
+    model_name = _GP_DEFAULT_MODEL if _GP_DEFAULT_MODEL == "large" else str(payload.get("model") or _GP_DEFAULT_MODEL).strip().lower()
+    if model_name not in ("edge", "large", "nano"):
+        model_name = _GP_DEFAULT_MODEL
+
+    norm = payload.get("normalize", "literary")
+    if norm not in ("literary", "conversational", None):
+        norm = "literary"
+
+    voice = str(payload.get("voice") or "m1").strip()
+    role = str(payload.get("role") or "narrator").strip()
+    manner = payload.get("manner")
+    kwargs = {"voice": voice, "role": role}
+    if manner:
+        kwargs["manner"] = str(manner)
+    if bool(payload.get("serious")) and role == "narrator" and kwargs.get("manner") in ("article", "news"):
+        kwargs["serious"] = True
+    elif bool(payload.get("hesitant")) and role == "assistant" and kwargs.get("manner", "neutral") in _GP_HESITANT_MANNERS:
+        kwargs["hesitant"] = True
+    elif payload.get("pace") in ("slow", "fast"):
+        kwargs["pace"] = str(payload["pace"])
+
+    pause_sec = max(0.05, min(1.5, float(payload.get("pauseSec") or 0.25)))
+    out_wav = OUT_DIR / f"gp_{uuid.uuid4().hex}.wav"
+
+    try:
+        with _GP_LOCK:
+            tts = _load_gapiring_cpu(model_name)
+            tts._normalize = norm
+            inner = getattr(tts, "_tts", None)
+            if inner is not None:
+                inner.normalize = norm
+                if norm and not hasattr(inner, "_prepare"):
+                    from gapiring import text_front
+
+                    inner._prepare = text_front.prepare
+
+            t0 = time.perf_counter()
+            if tts.model != "nano" and inner is not None:
+                chunks = list(
+                    inner.speak(
+                        text,
+                        voice=kwargs["voice"],
+                        role=kwargs["role"],
+                        manner=kwargs.get("manner"),
+                        pause=pause_sec,
+                        pace=kwargs.get("pace"),
+                        serious=bool(kwargs.get("serious", False)),
+                        hesitant=bool(kwargs.get("hesitant", False)),
+                        chunk_frames=_GP_CHUNK_FRAMES,
+                    )
+                )
+                audio = np.concatenate(chunks)
+                pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2")
+                sr = int(tts.sample_rate)
+                with wave.open(str(out_wav), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr)
+                    wf.writeframes(pcm16.tobytes())
+                dur = float(len(pcm16)) / float(sr)
+            else:
+                dur = float(tts.save(str(out_wav), text, **kwargs))
+            gen_ms = round((time.perf_counter() - t0) * 1000)
+
+        return str(out_wav), json.dumps({
+            "ok": True,
+            "model": model_name,
+            "durationSec": round(dur, 3),
+            "genMs": gen_ms,
+        })
+    except Exception as exc:
+        print(f"[OvozLab Gapiring CPU ERROR] {type(exc).__name__}: {exc}", flush=True)
+        return None, json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
+
+# Gapiring modelni startup'da fonda qizdirib qo'yamiz (0 GPU-soniya!)
+def _bg_warm_gapiring():
+    try:
+        with _GP_LOCK:
+            _load_gapiring_cpu(_GP_DEFAULT_MODEL)
+    except Exception as _e:
+        print(f"[OvozLab Gapiring CPU] Startup warm ogohlantirish: {_e}", flush=True)
+
+
+threading.Thread(target=_bg_warm_gapiring, daemon=True).start()
+
+
 # Startup'da qiz bola & o'g'il bola reference WAV fayllarini tayyorlash (0 GPU-soniya)
 for _preset in VOICE_PRESETS:
     try:
@@ -599,43 +748,72 @@ try:
 except RuntimeError:
     asyncio.set_event_loop(asyncio.new_event_loop())
 
-with gr.Blocks(title="OvozLab — Uzbek ZeroGPU TTS", theme=gr.themes.Soft()) as demo:
+with gr.Blocks(title="OvozLab — Uzbek ZeroGPU + Gapiring CPU", theme=gr.themes.Soft()) as demo:
     gr.Markdown(
-        "# 🎙️ OvozLab — O‘zbekcha Neural TTS (ZeroGPU)\n"
-        "Qiz bola (`female_nilufar`, `female_sevara`) va o‘g‘il bola (`male_davron`, `male_umid`) ovozlari hamda klonlash."
+        "# 🎙️ OvozLab — O‘zbekcha Neural TTS (ZeroGPU + Gapiring CPU)\n"
+        "**Navoiy TTS (ZeroGPU):** `female_nilufar`, `female_sevara`, `male_davron`, `male_umid` + klonlash.\n"
+        "**Gapiring v2 (CPU — 0 GPU limit!):** `api_name='gapiring_synth'` (31 hissiyot & drama)."
     )
-    with gr.Row():
-        with gr.Column(scale=2):
-            text_in = gr.Textbox(
-                label="O‘zbekcha matn",
-                lines=5,
-                value="Assalomu alaykum! Bugun siz bilan o‘zbek tilida juda tiniq ovoz yaratishni sinab ko‘ramiz.",
-            )
-            voice_in = gr.Dropdown(
-                label="Ovoz",
-                choices=list(VOICE_PRESETS.keys()),
-                value="female_nilufar",
-            )
+    with gr.Tabs():
+        with gr.Tab("Navoiy TTS (ZeroGPU)"):
             with gr.Row():
-                emotion_in = gr.Dropdown(
-                    label="Hissiyot",
-                    choices=["warm", "calm", "happy", "excited", "sad", "angry", "surprised", "whispers", "nervous", "tired", "sarcastic"],
-                    value="warm",
-                )
-                speed_in = gr.Slider(label="Tezlik", minimum=0.75, maximum=1.25, step=0.05, value=1.0)
-            ref_in = gr.Audio(label="Maxsus ovoz namunasi (ixtiyoriy, klonlash uchun)", type="filepath")
-            secret_in = gr.Textbox(label="API Secret (ixtiyoriy)", type="password", value="")
-            btn = gr.Button("Ovoz yaratish", variant="primary")
-        with gr.Column(scale=1):
-            audio_out = gr.Audio(label="Natija", type="filepath")
-            status_out = gr.Textbox(label="Holat")
+                with gr.Column(scale=2):
+                    text_in = gr.Textbox(
+                        label="O‘zbekcha matn",
+                        lines=5,
+                        value="Assalomu alaykum! Bugun siz bilan o‘zbek tilida juda tiniq ovoz yaratishni sinab ko‘ramiz.",
+                    )
+                    voice_in = gr.Dropdown(
+                        label="Ovoz",
+                        choices=list(VOICE_PRESETS.keys()),
+                        value="female_nilufar",
+                    )
+                    with gr.Row():
+                        emotion_in = gr.Dropdown(
+                            label="Hissiyot",
+                            choices=["warm", "calm", "happy", "excited", "sad", "angry", "surprised", "whispers", "nervous", "tired", "sarcastic"],
+                            value="warm",
+                        )
+                        speed_in = gr.Slider(label="Tezlik", minimum=0.75, maximum=1.25, step=0.05, value=1.0)
+                    ref_in = gr.Audio(label="Maxsus ovoz namunasi (ixtiyoriy, klonlash uchun)", type="filepath")
+                    secret_in = gr.Textbox(label="API Secret (ixtiyoriy)", type="password", value="")
+                    btn = gr.Button("Ovoz yaratish", variant="primary")
+                with gr.Column(scale=1):
+                    audio_out = gr.Audio(label="Natija", type="filepath")
+                    status_out = gr.Textbox(label="Holat")
 
-    btn.click(
-        fn=synthesize,
-        inputs=[text_in, voice_in, emotion_in, speed_in, ref_in, secret_in],
-        outputs=[audio_out, status_out],
-        api_name="synthesize",
-    )
+            btn.click(
+                fn=synthesize,
+                inputs=[text_in, voice_in, emotion_in, speed_in, ref_in, secret_in],
+                outputs=[audio_out, status_out],
+                api_name="synthesize",
+            )
+
+        with gr.Tab("Gapiring v2 (Tezkor CPU)"):
+            gp_payload = gr.Textbox(
+                label="Payload JSON",
+                lines=4,
+                value='{"text":"Assalomu alaykum! Men tez CPU orqali ishlayman.","voice":"m1","role":"emotional","manner":"upset","pauseSec":0.55}',
+            )
+            gp_secret = gr.Textbox(label="API Secret (ixtiyoriy)", type="password", value="")
+            with gr.Row():
+                gp_btn = gr.Button("Gapiring CPU Sintez", variant="primary")
+                gp_warm_btn = gr.Button("Warmup")
+            gp_audio_out = gr.Audio(label="Natija", type="filepath")
+            gp_status_out = gr.Textbox(label="Holat JSON")
+
+            gp_btn.click(
+                fn=gapiring_synth,
+                inputs=[gp_payload, gp_secret],
+                outputs=[gp_audio_out, gp_status_out],
+                api_name="gapiring_synth",
+            )
+            gp_warm_btn.click(
+                fn=gapiring_warm,
+                inputs=[gp_secret],
+                outputs=[gp_status_out],
+                api_name="gapiring_warm",
+            )
 
 if __name__ == "__main__":
-    demo.queue(max_size=12).launch(ssr_mode=False)
+    demo.queue(max_size=16).launch(ssr_mode=False)
