@@ -123,6 +123,7 @@ _STATE = {
     "paths": {},
     "emotions": {},
     "gpu_model": None,
+    "use_ta_shim": False,
 }
 
 
@@ -197,13 +198,112 @@ def _load_emotions_map(emotions_path: Path) -> dict:
     return lookup
 
 
+def _install_torchaudio_compat_shim():
+    """torch==2.13+ bilan mos torchaudio wheel bo'lmasa yoki ABI mos kelmasa to'liq shim."""
+    import types
+    import numpy as np
+    import librosa
+    import torch
+
+    def _load(path, backend=None, **kwargs):
+        data, sr = sf.read(str(path), dtype="float32", always_2d=True)
+        tensor = torch.from_numpy(data.T.copy())
+        return tensor, int(sr)
+
+    def _save(path, src, sample_rate, **kwargs):
+        arr = src.detach().cpu().numpy() if hasattr(src, "detach") else np.asarray(src)
+        if arr.ndim == 2:
+            arr = arr.T
+        sf.write(str(path), arr, int(sample_rate))
+
+    class _Resample:
+        def __init__(self, orig_freq: int, new_freq: int):
+            self.orig_freq = int(orig_freq)
+            self.new_freq = int(new_freq)
+
+        def __call__(self, waveform):
+            if self.orig_freq == self.new_freq:
+                return waveform
+            arr = waveform.detach().cpu().numpy()
+            out = librosa.resample(arr, orig_sr=self.orig_freq, target_sr=self.new_freq, axis=-1)
+            return torch.from_numpy(np.ascontiguousarray(out, dtype=np.float32))
+
+    def _kaldi_fbank(
+        waveform,
+        num_mel_bins: int = 80,
+        dither: float = 0.0,
+        sample_frequency: float = 16000.0,
+        frame_length: float = 25.0,
+        frame_shift: float = 10.0,
+        preemphasis_coefficient: float = 0.97,
+        low_freq: float = 20.0,
+        high_freq: float = 0.0,
+        remove_dc_offset: bool = True,
+        **kwargs,
+    ):
+        sr = float(sample_frequency)
+        wav = waveform[0].detach().cpu().to(torch.float32) * 32768.0
+        n_shift = int(sr * frame_shift * 0.001)
+        n_win = int(sr * frame_length * 0.001)
+        n_fft = 1 << (n_win - 1).bit_length()
+        if wav.numel() < n_win:
+            return torch.zeros((1, num_mel_bins), dtype=torch.float32)
+        n_frames = 1 + (wav.numel() - n_win) // n_shift
+        idx = torch.arange(n_win).unsqueeze(0) + (torch.arange(n_frames) * n_shift).unsqueeze(1)
+        frames = wav[idx]
+        if remove_dc_offset:
+            frames = frames - frames.mean(dim=1, keepdim=True)
+        if preemphasis_coefficient > 0.0:
+            prev = torch.cat([frames[:, :1], frames[:, :-1]], dim=1)
+            frames = frames - preemphasis_coefficient * prev
+        # Povey window (cos^0.85 Hamming) — Kaldi standarti
+        window = torch.hann_window(n_win, periodic=False).pow(0.85)
+        frames = frames * window
+        spec = torch.fft.rfft(frames, n=n_fft).abs().pow(2)
+        # Kaldi mel filterbank (1127 * ln(1 + f / 700))
+        def _hz_to_mel(f):
+            return 1127.0 * np.log(1.0 + f / 700.0)
+        hi = sr / 2.0 + high_freq if high_freq <= 0.0 else high_freq
+        mel_pts = np.linspace(_hz_to_mel(low_freq), _hz_to_mel(hi), num_mel_bins + 2)
+        freqs = np.linspace(0.0, sr / 2.0, n_fft // 2 + 1)
+        fbank_mat = np.zeros((num_mel_bins, n_fft // 2 + 1), dtype=np.float32)
+        for m in range(num_mel_bins):
+            l, c, r = mel_pts[m], mel_pts[m + 1], mel_pts[m + 2]
+            mels = _hz_to_mel(freqs)
+            up = (mels - l) / max(1e-6, c - l)
+            down = (r - mels) / max(1e-6, r - c)
+            fbank_mat[m] = np.maximum(0.0, np.minimum(up, down))
+        fb_t = torch.from_numpy(fbank_mat)
+        mel_spec = torch.matmul(spec, fb_t.T).clamp(min=1.1920929e-7).log()
+        return mel_spec
+
+    mod = types.ModuleType("torchaudio")
+    mod.load = _load
+    mod.save = _save
+    mod.__version__ = "2.13.0-ovozlab-shim"
+    transforms_mod = types.ModuleType("torchaudio.transforms")
+    transforms_mod.Resample = _Resample
+    compliance_mod = types.ModuleType("torchaudio.compliance")
+    kaldi_mod = types.ModuleType("torchaudio.compliance.kaldi")
+    kaldi_mod.fbank = _kaldi_fbank
+    compliance_mod.kaldi = kaldi_mod
+    mod.transforms = transforms_mod
+    mod.compliance = compliance_mod
+    sys.modules["torchaudio"] = mod
+    sys.modules["torchaudio.transforms"] = transforms_mod
+    sys.modules["torchaudio.compliance"] = compliance_mod
+    sys.modules["torchaudio.compliance.kaldi"] = kaldi_mod
+    print("[OvozLab] torchaudio compat shim faollashtirildi (soundfile + librosa + Kaldi fbank).")
+
+
 def _ensure_torchaudio():
-    """ZeroGPU'dagi pre-installed torch versiyasini BUZMASDAN mos torchaudio'ni o'rnatadi."""
+    """ZeroGPU'dagi pre-installed torch versiyasini BUZMASDAN mos torchaudio yoki shim ulaydi."""
     try:
         import torchaudio
+        import torchaudio.compliance.kaldi  # noqa: F401
         print(f"[OvozLab] torchaudio tayyor: {torchaudio.__version__}")
         return
-    except ModuleNotFoundError:
+    except Exception:
         pass
 
     import torch
@@ -211,23 +311,53 @@ def _ensure_torchaudio():
     full_ver = torch.__version__
     base_ver = full_ver.split("+")[0]
     cuda_tag = full_ver.split("+")[1] if "+" in full_ver else ""
-    print(f"[OvozLab] torch={full_ver} — mos torchaudio=={base_ver} o'rnatilmoqda (--no-deps)...")
+    print(f"[OvozLab] torch={full_ver} — mos torchaudio tekshirilmoqda...")
 
-    if cuda_tag.startswith("cu"):
+    # 1) Avval aniq versiya, bo'lmasa oxirgi wheel (--no-deps, torch'ga tegmaydi!)
+    candidates = [f"torchaudio=={base_ver}", "torchaudio"]
+    for spec in candidates:
+        if cuda_tag.startswith("cu"):
+            res = subprocess.run(
+                [
+                    sys.executable, "-m", "pip", "install", "-q", "--no-deps", spec,
+                    "--index-url", f"https://download.pytorch.org/whl/{cuda_tag}",
+                ]
+            )
+            if res.returncode == 0:
+                break
         res = subprocess.run(
-            [
-                sys.executable, "-m", "pip", "install", "-q", "--no-deps",
-                f"torchaudio=={base_ver}",
-                "--index-url", f"https://download.pytorch.org/whl/{cuda_tag}",
-            ]
+            [sys.executable, "-m", "pip", "install", "-q", "--no-deps", spec]
         )
         if res.returncode == 0:
-            return
+            break
 
+    # 2) Haqiqiy torchaudio torch==2.13 bilan C++ ABI jihatdan ishlashini sinaymiz
+    try:
+        import importlib
+        ta = importlib.import_module("torchaudio")
+        importlib.import_module("torchaudio.compliance.kaldi")
+        dummy = torch.zeros(1, 16000)
+        _ = ta.compliance.kaldi.fbank(dummy, num_mel_bins=80, dither=0, sample_frequency=16000)
+        print(f"[OvozLab] torchaudio muvaffaqiyatli yuklandi: {ta.__version__}")
+        return
+    except Exception as exc:
+        print(f"[OvozLab] torchaudio wheel torch={full_ver} bilan mos kelmadi ({exc}) — shim ishlatiladi.")
+        _STATE["use_ta_shim"] = True
+        _install_torchaudio_compat_shim()
+
+
+def _normalize_reference_wav(raw_path: str) -> str:
+    """Yuklangan namunani 24kHz mono WAV ga keltiradi va 25s ga qisqartiradi (CosyVoice <=30s talabi)."""
+    norm_path = OUT_DIR / f"ref_{uuid.uuid4().hex}.wav"
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "--no-deps", f"torchaudio=={base_ver}"],
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(raw_path), "-t", "25", "-ar", "24000", "-ac", "1",
+            "-c:a", "pcm_s16le", str(norm_path),
+        ],
         check=True,
     )
+    return str(norm_path)
 
 
 def _prepare_files_on_cpu():
@@ -297,6 +427,8 @@ def _resolve_emotion_entry(emotion_raw: str) -> dict:
 
 @spaces.GPU(duration=calc_gpu_duration)
 def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> str:
+    if _STATE.get("use_ta_shim"):
+        _install_torchaudio_compat_shim()
     import torch
 
     out_wav = OUT_DIR / f"ovoz_{uuid.uuid4().hex}.wav"
@@ -400,7 +532,11 @@ def synthesize(
 
     try:
         _prepare_files_on_cpu()
-        ref_path = reference_audio if reference_audio else _ensure_preset_wav(voice_preset)
+        ref_path = (
+            _normalize_reference_wav(reference_audio)
+            if reference_audio
+            else _ensure_preset_wav(voice_preset)
+        )
         safe_emotion = EMOTION_ALIASES.get((emotion or "warm").strip().lower(), "warm")
         out_wav = _run_gpu_inference(clean_text, ref_path, safe_emotion, float(speed or 1.0))
         return out_wav, f"OK ({_STATE['backend']}, {voice_preset}, {safe_emotion})"
