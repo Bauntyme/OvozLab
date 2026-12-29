@@ -56,6 +56,8 @@ export function StudioPage({
   const [model, setModel] = useState("eleven_v4");
   const [emotion, setEmotion] = useState("serious");
   const [speed, setSpeed] = useState(1.0);
+  const [naturalPauses, setNaturalPauses] = useState(false);
+  const [normalizeStyle, setNormalizeStyle] = useState<"literary" | "conversational">("literary");
   const [pauseScale, setPauseScale] = useState(1.0);
   const [format, setFormat] = useState<AudioFormat>("mp3");
   const [scriptMode, setScriptMode] = useState<"auto" | "latin" | "cyrillic">("auto");
@@ -167,6 +169,8 @@ export function StudioPage({
         model: provider === "elevenlabs" || selectedVoice?.provider === "elevenlabs" ? model : undefined,
         emotion,
         speed,
+        naturalPauses: catalog === "gapiring_uz" ? naturalPauses : undefined,
+        normalizeStyle: catalog === "gapiring_uz" ? normalizeStyle : undefined,
         format,
         normalizeText,
         scriptMode,
@@ -354,8 +358,13 @@ export function StudioPage({
           </div>
 
           {/* Action Footer */}
-          <div className="px-5 sm:px-6 py-3.5 border-t border-white/[0.06] bg-[#0C0C0E] flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-500">
+          <div className="relative overflow-hidden px-4 sm:px-6 py-3.5 border-t border-white/[0.06] bg-[#0C0C0E] flex items-center justify-between gap-3">
+            {loading && (
+              <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-white/[0.05] overflow-hidden">
+                <div className="h-full w-1/2 bg-gradient-to-r from-transparent via-[#E85D2F] to-transparent animate-shimmer" />
+              </div>
+            )}
+            <div className="flex items-center gap-2.5 sm:gap-3 text-[11px] font-mono tabular-nums text-zinc-500">
               <span>{text.length} belgi</span>
               <span className="text-zinc-700">·</span>
               <span>~{estSec}s</span>
@@ -497,19 +506,91 @@ export function StudioPage({
                 onChange={(e) => setEmotion(e.target.value)}
                 className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-2 text-[12.5px] text-white focus:outline-none focus:border-white/25"
               >
-                <option value="warm">Iliq / Mehribon</option>
-                <option value="happy">Xursand</option>
-                <option value="calm">Sokin</option>
-                <option value="serious">Jiddiy</option>
-                <option value="sad">Xafa</option>
-                <option value="neutral">Neytral</option>
+                <optgroup label="Asosiy ohanglar">
+                  <option value="warm">Iliq / Mehribon</option>
+                  <option value="happy">Xursand / Quvnoq</option>
+                  <option value="calm">Sokin / Vazmin</option>
+                  <option value="serious">Jiddiy / Diktor</option>
+                  <option value="empathetic">Hamdart / Samimiy</option>
+                  <option value="persuasive">Ishontiruvchi</option>
+                  <option value="excited">Jo‘shqin / Hayajonli</option>
+                  <option value="whisper">Mayin / Pichirlab</option>
+                  <option value="neutral">Neytral</option>
+                </optgroup>
+                <optgroup label="Jonli inson hissiyotlari">
+                  <option value="laughs">Kulib / Hazil</option>
+                  <option value="joking">Hazilkash</option>
+                  <option value="curious">Qiziquvchan</option>
+                  <option value="grateful">Minnatdor</option>
+                  <option value="surprised">Hayratda</option>
+                  <option value="worried">Xavotirli</option>
+                  <option value="sad">Xafa / G‘amgin</option>
+                  <option value="tired">Charchagan</option>
+                  <option value="confused">Hayron / Ikkilanib</option>
+                  <option value="hurried">Shoshilib</option>
+                  <option value="irritated">Asabiy / Norozi</option>
+                  <option value="angry">Jahldor</option>
+                  <option value="elderly">Keksaroq / Hikmatli</option>
+                </optgroup>
               </select>
               {catalog === "gapiring_uz" && (
                 <p className="text-[10.5px] text-zinc-500 mt-1.5 leading-snug">
-                  Gapiring tezkor keshda ishlaydi (Jiddiy / Iliq / Sokin ohanglar asosiy).
+                  22 ta haqiqiy ohang + <code className="font-mono text-zinc-400">[nafas]</code>,{" "}
+                  <code className="font-mono text-zinc-400">[kulib]</code>,{" "}
+                  <code className="font-mono text-zinc-400">[xo‘rsinib]</code> teglari ishlaydi.
                 </p>
               )}
             </div>
+
+            {catalog === "gapiring_uz" && (
+              <div className="space-y-3 pt-1">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1.5">Nutq uslubi</label>
+                  <div className="grid grid-cols-2 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06] text-[11px]">
+                    {(
+                      [
+                        ["literary", "Adabiy"],
+                        ["conversational", "Jonli suhbat"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setNormalizeStyle(id)}
+                        className={`py-1.5 rounded font-medium transition cursor-pointer ${
+                          normalizeStyle === id
+                            ? "bg-white/[0.12] text-white"
+                            : "text-zinc-500 hover:text-zinc-300"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setNaturalPauses((v) => !v)}
+                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                >
+                  <span className="text-[11.5px] text-zinc-300 leading-snug">
+                    Tabiiy inson to‘xtashlari (jonli nafas)
+                  </span>
+                  <span
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                      naturalPauses ? "bg-[#E85D2F]" : "bg-zinc-800"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
+                        naturalPauses ? "translate-x-4 bg-white" : "translate-x-0.5 bg-zinc-400"
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            )}
 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">

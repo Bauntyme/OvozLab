@@ -20,7 +20,7 @@ export function VoiceCard({ voice, selected, onSelect, actionSlot }: VoiceCardPr
           : "border-white/[0.07] bg-[#111113] hover:border-white/[0.15] hover:bg-[#141417]"
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative h-9 w-9 shrink-0 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-xs font-medium text-zinc-200">
             {voice.name.slice(0, 2).toUpperCase()}

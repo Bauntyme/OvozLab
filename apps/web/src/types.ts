@@ -56,6 +56,7 @@ export interface GenerationItem {
   providersUsed?: ResolvedProviderId[];
   lineDetails?: DialogueLineDetail[];
   isMixed?: boolean;
+  fromCache?: boolean;
   generationMs?: number;
   modelUsed: string;
   format: AudioFormat;

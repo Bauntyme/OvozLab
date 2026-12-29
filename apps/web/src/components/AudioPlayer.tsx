@@ -234,6 +234,7 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
               </span>
               {typeof item.generationMs === "number" && item.generationMs > 0 && (
                 <span className="hidden md:inline px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] font-mono text-[10px] tabular-nums text-emerald-300/90">
+                  {item.fromCache ? "kesh · " : ""}
                   {(item.generationMs / 1000).toFixed(1)}s
                 </span>
               )}

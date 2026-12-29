@@ -36,6 +36,10 @@ export interface SynthesizeRequest {
   model?: string;
   emotion?: EmotionKey;
   speed?: number; // 0.7 - 1.3
+  /** Gapiring v2 uchun jonli inson pauzalari/to'xtashlari (assistant hesitant=True) */
+  naturalPauses?: boolean;
+  /** Gapiring v2 matn normalizatsiya uslubi */
+  normalizeStyle?: "literary" | "conversational";
   stability?: number; // 0 - 1 (ElevenLabs)
   similarityBoost?: number; // 0 - 1 (ElevenLabs)
   format?: AudioFormat;

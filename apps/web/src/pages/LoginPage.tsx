@@ -23,6 +23,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [entering, setEntering] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -51,7 +52,8 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     setError("");
     try {
       await api.login(password);
-      onSuccess();
+      setEntering(true);
+      window.setTimeout(() => onSuccess(), 320);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Kirishda xato");
     } finally {
@@ -60,10 +62,20 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] grid grid-cols-1 lg:grid-cols-12">
+    <div className="min-h-screen bg-[#0B0B0C] grid grid-cols-1 lg:grid-cols-12 overflow-x-clip">
+      {entering && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0B0B0C]/95 backdrop-blur-sm">
+          <div className="relative flex items-center justify-center h-20 w-20 mb-5">
+            <span className="absolute inset-0 rounded-full border border-[#E85D2F]/45 animate-ring-pulse" />
+            <img src="/ovozlab-logo.png" alt="OvozLab" className="relative h-12 w-12 rounded-xl object-cover border border-white/15" />
+          </div>
+          <div className="text-[14px] font-medium text-white animate-fade-up">Studiyaga kirilmoqda...</div>
+        </div>
+      )}
+
       {/* Left: Editorial Studio Identity */}
       <div className="hidden lg:flex lg:col-span-7 flex-col justify-between p-12 border-r border-white/[0.06] bg-[#0E0E10]">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 animate-fade-up">
           <img
             src="/ovozlab-logo.png"
             alt="OvozLab"
@@ -76,18 +88,18 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         </div>
 
         <div className="max-w-lg space-y-8">
-          <div className="space-y-4">
+          <div className="space-y-4 animate-fade-up" style={{ animationDelay: "90ms" }}>
             <h1 className="text-[40px] leading-[1.08] font-semibold tracking-[-0.035em] text-white">
               O‘zbek tilida tiniq, jonli ovoz studiyasi.
             </h1>
             <p className="text-[15px] leading-relaxed text-zinc-400">
               Lotin va kirill matn, sonlar, sanalar va murakkab gaplarni studiya sifatida o‘qish.
-              Navoiy TTS GPU ovozlari, dialog rejimi va ChatGPT MCP integratsiyasi bitta joyda.
+              Gapiring v2 (24/7), Navoiy TTS GPU ovozlari va ChatGPT MCP integratsiyasi bitta joyda.
             </p>
           </div>
 
           {/* Acoustic Waveform Motif */}
-          <div className="flex items-center gap-1.5 h-16">
+          <div className="flex items-center gap-1.5 h-16 animate-fade-up" style={{ animationDelay: "180ms" }}>
             {BARS.map((h, i) => (
               <div
                 key={i}
@@ -114,7 +126,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
       {/* Right: Sign-In Panel */}
       <div className="lg:col-span-5 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-sm space-y-6">
+        <div className="w-full max-w-sm space-y-6 animate-fade-up" style={{ animationDelay: "120ms" }}>
           <div className="flex lg:hidden items-center gap-2.5 mb-2">
             <img
               src="/ovozlab-logo.png"
@@ -142,7 +154,8 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           {googleEnabled && (
             <a
               href="/api/auth/google"
-              className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-medium transition"
+              onClick={() => setEntering(true)}
+              className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg bg-[#F4F4F5] hover:bg-white active:scale-[0.99] text-[#09090B] text-[13px] font-medium transition"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path

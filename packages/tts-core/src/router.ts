@@ -2,7 +2,7 @@ import { buildSpeechPlan, type SpeechChunk } from "@ovozlab/uzbek-nlp";
 import { stitchAndMasterAudio, type AudioSegmentBuffer } from "./audio-pipeline.js";
 import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
-import { synthesizeWithGapiring } from "./providers/gapiring.js";
+import { synthesizeWithGapiring, translateTagsForGapiring } from "./providers/gapiring.js";
 import { synthesizeWithHfSpace } from "./providers/hf-space.js";
 import {
   FORMAT_META,
@@ -145,13 +145,15 @@ export async function synthesizeSpeech(
         : availableVoices.find((v) => v.provider === "gapiring" && v.gender === voice.gender) ??
           availableVoices.find((v) => v.provider === "gapiring") ??
           voice;
-    const preparedText = applyRulesOnly(rawText, req.customRules);
+    const preparedText = translateTagsForGapiring(applyRulesOnly(rawText, req.customRules));
     const cacheKey = computeCacheKey({
       text: preparedText,
       voiceId: gpVoice.id,
       provider: "gapiring",
       emotion: req.emotion,
       speed,
+      naturalPauses: req.naturalPauses,
+      normalizeStyle: req.normalizeStyle,
       format,
       normalizeText: req.normalizeText,
     });
@@ -161,6 +163,8 @@ export async function synthesizeSpeech(
       voice: gpVoice,
       emotion: req.emotion,
       speed,
+      naturalPauses: req.naturalPauses,
+      normalizeStyle: req.normalizeStyle,
       config,
       normalize: req.normalizeText !== false,
     });

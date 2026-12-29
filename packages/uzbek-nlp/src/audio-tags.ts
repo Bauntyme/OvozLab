@@ -9,7 +9,43 @@ export type EmotionKey =
   | "excited"
   | "surprised"
   | "laughs"
-  | "angry";
+  | "angry"
+  | "empathetic"
+  | "curious"
+  | "joking"
+  | "grateful"
+  | "worried"
+  | "tired"
+  | "irritated"
+  | "confused"
+  | "hurried"
+  | "persuasive"
+  | "elderly";
+
+export const ALL_EMOTIONS: readonly EmotionKey[] = [
+  "neutral",
+  "warm",
+  "happy",
+  "calm",
+  "sad",
+  "serious",
+  "whisper",
+  "excited",
+  "surprised",
+  "laughs",
+  "angry",
+  "empathetic",
+  "curious",
+  "joking",
+  "grateful",
+  "worried",
+  "tired",
+  "irritated",
+  "confused",
+  "hurried",
+  "persuasive",
+  "elderly",
+] as const;
 
 export interface ParsedSegment {
   text: string;
@@ -25,6 +61,7 @@ const TAG_TO_EMOTION: Record<string, { emotion: EmotionKey; elevenLabsTag?: stri
   cheerful: { emotion: "happy", elevenLabsTag: "[cheerful]" },
   kulib: { emotion: "laughs", elevenLabsTag: "[laughs]" },
   laughs: { emotion: "laughs", elevenLabsTag: "[laughs]" },
+  laugh: { emotion: "laughs", elevenLabsTag: "[laughs]" },
   pichirlab: { emotion: "whisper", elevenLabsTag: "[whispering]" },
   whisper: { emotion: "whisper", elevenLabsTag: "[whispering]" },
   whispering: { emotion: "whisper", elevenLabsTag: "[whispering]" },
@@ -42,25 +79,50 @@ const TAG_TO_EMOTION: Record<string, { emotion: EmotionKey; elevenLabsTag?: stri
   excited: { emotion: "excited", elevenLabsTag: "[excited]" },
   jahldor: { emotion: "angry", elevenLabsTag: "[angry]" },
   angry: { emotion: "angry", elevenLabsTag: "[angry]" },
+  hamdart: { emotion: "empathetic", elevenLabsTag: "[empathetic]" },
+  empathetic: { emotion: "empathetic", elevenLabsTag: "[empathetic]" },
+  qiziquvchan: { emotion: "curious", elevenLabsTag: "[curious]" },
+  curious: { emotion: "curious", elevenLabsTag: "[curious]" },
+  hazil: { emotion: "joking", elevenLabsTag: "[playful]" },
+  joking: { emotion: "joking", elevenLabsTag: "[playful]" },
+  minnatdor: { emotion: "grateful", elevenLabsTag: "[warmly]" },
+  grateful: { emotion: "grateful", elevenLabsTag: "[warmly]" },
+  xavotirli: { emotion: "worried", elevenLabsTag: "[worried]" },
+  worried: { emotion: "worried", elevenLabsTag: "[worried]" },
+  charchagan: { emotion: "tired", elevenLabsTag: "[tired]" },
+  tired: { emotion: "tired", elevenLabsTag: "[tired]" },
+  asabiy: { emotion: "irritated", elevenLabsTag: "[annoyed]" },
+  irritated: { emotion: "irritated", elevenLabsTag: "[annoyed]" },
+  hayron: { emotion: "confused", elevenLabsTag: "[confused]" },
+  confused: { emotion: "confused", elevenLabsTag: "[confused]" },
+  shoshilib: { emotion: "hurried", elevenLabsTag: "[rushed]" },
+  hurried: { emotion: "hurried", elevenLabsTag: "[rushed]" },
+  ishontirib: { emotion: "persuasive", elevenLabsTag: "[confident]" },
+  persuasive: { emotion: "persuasive", elevenLabsTag: "[confident]" },
+  keksa: { emotion: "elderly" },
+  elderly: { emotion: "elderly" },
   oddiy: { emotion: "neutral" },
   neutral: { emotion: "neutral" },
 };
 
+const INLINE_EVENT_TOKENS = new Set(["nafas", "breath", "xo'rsinib", "xo‘rsinib", "xo’rsinib", "sigh"]);
+
 export const AVAILABLE_AUDIO_TAGS = [
+  { tag: "[iliq]", labelUz: "Iliq", labelEn: "Warm", emotion: "warm" as EmotionKey },
   { tag: "[xursand]", labelUz: "Xursand", labelEn: "Cheerful", emotion: "happy" as EmotionKey },
-  { tag: "[iliq]", labelUz: "Iliq / Mehribon", labelEn: "Warm", emotion: "warm" as EmotionKey },
   { tag: "[sokin]", labelUz: "Sokin", labelEn: "Calm", emotion: "calm" as EmotionKey },
   { tag: "[jiddiy]", labelUz: "Jiddiy", labelEn: "Serious", emotion: "serious" as EmotionKey },
-  { tag: "[pichirlab]", labelUz: "Pichirlab", labelEn: "Whisper", emotion: "whisper" as EmotionKey },
+  { tag: "[nafas]", labelUz: "Nafas", labelEn: "Breath", emotion: "neutral" as EmotionKey },
   { tag: "[kulib]", labelUz: "Kulib", labelEn: "Laughs", emotion: "laughs" as EmotionKey },
+  { tag: "[xo‘rsinib]", labelUz: "Xo‘rsinib", labelEn: "Sigh", emotion: "sad" as EmotionKey },
+  { tag: "[pichirlab]", labelUz: "Pichirlab", labelEn: "Whisper", emotion: "whisper" as EmotionKey },
   { tag: "[hayratda]", labelUz: "Hayratda", labelEn: "Surprised", emotion: "surprised" as EmotionKey },
-  { tag: "[xafa]", labelUz: "Xafa", labelEn: "Sad", emotion: "sad" as EmotionKey },
   { tag: "[pauza: 0.8s]", labelUz: "Pauza 0.8s", labelEn: "Pause 0.8s", emotion: "neutral" as EmotionKey },
   { tag: "[pauza: 1.5s]", labelUz: "Pauza 1.5s", labelEn: "Pause 1.5s", emotion: "neutral" as EmotionKey },
 ];
 
 /**
- * [xursand], [pichirlab], [pauza: 0.8s] kabi teglarni ajratib beradi.
+ * [xursand], [pichirlab], [pauza: 0.8s], [nafas], [xo'rsinib] kabi teglarni ajratib beradi.
  * Teg hech qachon ovozli o'qib yuborilmaydi!
  */
 export function parseAudioTags(
@@ -107,13 +169,17 @@ export function parseAudioTags(
       continue;
     }
 
+    if (INLINE_EVENT_TOKENS.has(token)) {
+      pushText(before, 220);
+      continue;
+    }
+
     const mapped = TAG_TO_EMOTION[token];
     if (mapped) {
       pushText(before, 0);
       currentEmotion = mapped.emotion;
       currentTag = mapped.elevenLabsTag;
     } else {
-      // Noma'lum [matn] teglarini xavfsiz olib tashlamasdan qoldiramiz
       pushText(before + match[0], 0);
     }
   }

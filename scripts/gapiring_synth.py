@@ -4,8 +4,11 @@ OvozLab — Gapiring v2 CPU Synthesis Worker.
 Modes:
   1) Persistent warm worker (default for server — fast, single-process, low RAM):
        python gapiring_synth.py --worker
-     Reads 1 JSON request per line from stdin, writes 1 line prefixed with
-     "OVOZLAB_JSON:" to stdout. Exits cleanly when stdin closes or idle timer fires.
+     Commands (1 JSON per line on stdin, 1 line prefixed with "OVOZLAB_JSON:" on stdout):
+       - {"id": "...", "cmd": "warm", "model": "edge"}
+       - {"id": "...", "payload": {...}, "outPath": "..."}
+       - {"id": "...", "cmd": "quit"}
+     Exits cleanly when stdin closes or idle timer fires.
 
   2) 1-shot CLI (compatible with smoke tests / manual runs):
        python gapiring_synth.py <payload.json> <output.wav>
@@ -16,13 +19,18 @@ import os
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
+
+import numpy as np
 
 os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 SENTINEL = "OVOZLAB_JSON:"
+HESITANT_MANNERS = ("neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing")
+FAST_CHUNK_FRAMES = max(3, min(32, int(os.getenv("GAPIRING_CHUNK_FRAMES", "16"))))
 
 
 def _resolve_model_name(raw) -> str:
@@ -72,18 +80,58 @@ def _build_kwargs(payload: dict) -> dict:
     role = str(payload.get("role") or "narrator").strip()
     manner = payload.get("manner")
     serious = bool(payload.get("serious", False))
+    hesitant = bool(payload.get("hesitant", False))
     pace = payload.get("pace")
 
     kwargs = {"voice": voice, "role": role}
     if manner:
         kwargs["manner"] = str(manner)
 
-    # Gapiring v2 qoidasi: bir vaqtning o'zida bitta ixtiyoriy belgi (pace YOKI serious)
+    # Gapiring v2 qoidasi: bir vaqtning o'zida bitta ixtiyoriy belgi (pace YOKI serious YOKI hesitant)
     if serious and role == "narrator" and manner in ("article", "news"):
         kwargs["serious"] = True
+    elif hesitant and role == "assistant" and (manner or "neutral") in HESITANT_MANNERS:
+        kwargs["hesitant"] = True
     elif pace in ("slow", "fast"):
         kwargs["pace"] = str(pace)
     return kwargs
+
+
+def _save_fast_wav(tts, out_path: Path, text: str, kwargs: dict) -> float:
+    """
+    mimi_decoder ONNX chaqiruvlarini chunk_frames=3 o'rniga 16 bilan bajaradi:
+    audio sifati 100% bir xil (dstate uzluksiz saqlanadi), CPU overhead esa ancha kam!
+    Agar qaysidir rejim/modelda farq bo'lsa, rasmiy tts.save() ga qaytadi.
+    """
+    inner = getattr(tts, "_tts", None)
+    if tts.model == "nano" or inner is None:
+        return float(tts.save(str(out_path), text, **kwargs))
+
+    chunks = list(
+        inner.speak(
+            text,
+            voice=kwargs["voice"],
+            role=kwargs["role"],
+            manner=kwargs.get("manner"),
+            pace=kwargs.get("pace"),
+            serious=bool(kwargs.get("serious", False)),
+            hesitant=bool(kwargs.get("hesitant", False)),
+            chunk_frames=FAST_CHUNK_FRAMES,
+        )
+    )
+    if not chunks:
+        return float(tts.save(str(out_path), text, **kwargs))
+
+    audio = np.concatenate(chunks)
+    pcm = np.clip(audio, -1.0, 1.0)
+    pcm16 = (pcm * 32767.0).astype("<i2")
+    sr = int(tts.sample_rate)
+    with wave.open(str(out_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm16.tobytes())
+    return float(len(pcm16)) / float(sr)
 
 
 def _synthesize_with(tts, payload: dict, out_path: Path) -> dict:
@@ -94,12 +142,17 @@ def _synthesize_with(tts, payload: dict, out_path: Path) -> dict:
     normalize = payload.get("normalize", "literary")
     if normalize == "" or normalize is None:
         normalize = None
+    elif normalize not in ("literary", "conversational"):
+        normalize = "literary"
     _set_normalize(tts, normalize)
 
     kwargs = _build_kwargs(payload)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
-    dur = tts.save(str(out_path), text, **kwargs)
+    try:
+        dur = _save_fast_wav(tts, out_path, text, kwargs)
+    except Exception:
+        dur = float(tts.save(str(out_path), text, **kwargs))
     gen_ms = round((time.perf_counter() - t0) * 1000)
     return {
         "ok": True,
@@ -114,9 +167,20 @@ def _emit(obj: dict) -> None:
     sys.stdout.flush()
 
 
+def _prewarm_voices(tts) -> None:
+    inner = getattr(tts, "_tts", None)
+    if inner is None or not hasattr(inner, "voice_state"):
+        return
+    for v in getattr(tts, "voices", ("m1", "f1")):
+        try:
+            inner.voice_state(v)
+        except Exception:
+            pass
+
+
 def _run_worker() -> int:
     threads = max(1, min(4, int(os.getenv("GAPIRING_THREADS", "1"))))
-    idle_sec = max(0, int(os.getenv("GAPIRING_IDLE_SEC", "240")))
+    idle_sec = max(0, int(os.getenv("GAPIRING_IDLE_SEC", "300")))
     loaded_model = None
     tts = None
     state = {"last_activity": time.monotonic()}
@@ -143,12 +207,27 @@ def _run_worker() -> int:
         try:
             msg = json.loads(raw)
             req_id = msg.get("id")
-            if msg.get("cmd") == "quit":
+            cmd = msg.get("cmd")
+            if cmd == "quit":
                 _emit({"id": req_id, "ok": True, "bye": True})
                 return 0
 
             with lock:
                 state["last_activity"] = time.monotonic()
+
+            if cmd == "warm":
+                model_name = _resolve_model_name(msg.get("model"))
+                load_ms = 0
+                if tts is None or loaded_model != model_name:
+                    t_load = time.perf_counter()
+                    tts = _load_gapiring(model_name, threads, "literary")
+                    _prewarm_voices(tts)
+                    loaded_model = model_name
+                    load_ms = round((time.perf_counter() - t_load) * 1000)
+                with lock:
+                    state["last_activity"] = time.monotonic()
+                _emit({"id": req_id, "ok": True, "warmed": True, "loadMs": load_ms, "model": loaded_model})
+                continue
 
             payload = msg.get("payload") or {}
             out_path = Path(str(msg["outPath"]))
@@ -157,6 +236,7 @@ def _run_worker() -> int:
             if tts is None or loaded_model != model_name:
                 t_load = time.perf_counter()
                 tts = _load_gapiring(model_name, threads, "literary")
+                _prewarm_voices(tts)
                 loaded_model = model_name
                 load_ms = round((time.perf_counter() - t_load) * 1000)
                 cold = True

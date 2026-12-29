@@ -45,6 +45,7 @@ export const api = {
   logout: () => req<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
 
   providers: () => req<ProvidersResponse>("/api/v1/providers"),
+  warmup: () => req<{ ok: boolean; warming: boolean }>("/api/v1/warmup", { method: "POST" }),
   voices: () => req<{ voices: VoiceInfo[] }>("/api/v1/voices"),
   cloneVoice: (form: FormData) =>
     req<{ ok: boolean; id: string; name: string }>("/api/v1/voices/clone", {
@@ -67,6 +68,8 @@ export const api = {
     model?: string;
     emotion: string;
     speed: number;
+    naturalPauses?: boolean;
+    normalizeStyle?: "literary" | "conversational";
     stability?: number;
     similarityBoost?: number;
     format: AudioFormat;

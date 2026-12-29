@@ -9,6 +9,8 @@ export function computeCacheKey(payload: {
   model?: string;
   emotion?: EmotionKey | string;
   speed?: number;
+  naturalPauses?: boolean;
+  normalizeStyle?: string;
   stability?: number;
   similarityBoost?: number;
   format: AudioFormat;
@@ -22,6 +24,8 @@ export function computeCacheKey(payload: {
     m: payload.model ?? "",
     e: payload.emotion ?? "neutral",
     sp: Math.round((payload.speed ?? 1) * 100) / 100,
+    np: Boolean(payload.naturalPauses),
+    ns: payload.normalizeStyle ?? "literary",
     st: Math.round((payload.stability ?? 0.5) * 100) / 100,
     sb: Math.round((payload.similarityBoost ?? 0.75) * 100) / 100,
     f: payload.format,

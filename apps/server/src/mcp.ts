@@ -3,13 +3,17 @@ import type { Express, Request, Response } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { buildSpeechPlan } from "@ovozlab/uzbek-nlp";
+import { ALL_EMOTIONS, buildSpeechPlan, type EmotionKey } from "@ovozlab/uzbek-nlp";
 import {
   BUILTIN_VOICES,
+  computeCacheKey,
   fetchElevenLabsVoices,
   getProviderStatuses,
+  resolveProvider,
+  resolveVoiceById,
   synthesizeDialogue,
   synthesizeSpeech,
+  translateTagsForGapiring,
   type VoiceInfo,
 } from "@ovozlab/tts-core";
 import { appConfig } from "./config.js";
@@ -57,6 +61,8 @@ export function buildAudioPublicUrl(baseUrl: string, record: GenerationRecord): 
   return `${baseUrl}/api/audio/${record.id}?token=${token}`;
 }
 
+const EMOTION_SCHEMA = z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]);
+
 export async function runAndPersistSynthesis(params: {
   store: DataStore;
   storage: AudioStorage;
@@ -68,19 +74,10 @@ export async function runAndPersistSynthesis(params: {
   voiceId: string;
   provider?: "auto" | "gapiring" | "hf_space" | "elevenlabs";
   model?: string;
-  emotion?:
-    | "neutral"
-    | "warm"
-    | "happy"
-    | "calm"
-    | "sad"
-    | "serious"
-    | "whisper"
-    | "excited"
-    | "surprised"
-    | "laughs"
-    | "angry";
+  emotion?: EmotionKey;
   speed?: number;
+  naturalPauses?: boolean;
+  normalizeStyle?: "literary" | "conversational";
   stability?: number;
   similarityBoost?: number;
   format?: "mp3" | "wav" | "ogg";
@@ -100,6 +97,61 @@ export async function runAndPersistSynthesis(params: {
     caseSensitive: r.caseSensitive,
   }));
 
+  // === Tezkor kesh tekshiruvi (bir xil so'rov ~20 ms ichida qaytadi!) ===
+  if (params.text.trim()) {
+    try {
+      const voice = resolveVoiceById(voices, params.voiceId);
+      const targetProvider = resolveProvider(params.provider, voice, appConfig.provider);
+      if (targetProvider === "gapiring") {
+        const gpVoice =
+          voice.provider === "gapiring"
+            ? voice
+            : voices.find((v) => v.provider === "gapiring" && v.gender === voice.gender) ??
+              voices.find((v) => v.provider === "gapiring") ??
+              voice;
+        let ruleText = params.text.trim();
+        for (const r of customRules) {
+          if (!r.pattern) continue;
+          try {
+            const rx = r.isRegex
+              ? new RegExp(r.pattern, r.caseSensitive ? "g" : "gi")
+              : new RegExp(r.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), r.caseSensitive ? "g" : "gi");
+            ruleText = ruleText.replace(rx, r.replacement);
+          } catch {
+            // ignore bad regex
+          }
+        }
+        const prepared = translateTagsForGapiring(ruleText);
+        const fastKey = computeCacheKey({
+          text: prepared,
+          voiceId: gpVoice.id,
+          provider: "gapiring",
+          emotion: params.emotion,
+          speed: Math.max(0.7, Math.min(1.3, params.speed ?? 1.0)),
+          naturalPauses: params.naturalPauses,
+          normalizeStyle: params.normalizeStyle,
+          format: params.format ?? "mp3",
+          normalizeText: params.normalizeText,
+        });
+        const cached = await params.store.findGenerationByCacheKey(fastKey);
+        if (cached && cached.userId === params.userId) {
+          const buf = await params.storage.get(cached.storageKey);
+          if (buf && buf.length > 0) {
+            return {
+              record: cached,
+              catalog: gpVoice.catalog,
+              fromCache: true,
+              audioUrl: buildAudioPublicUrl(params.baseUrl, cached),
+              fallbackReason: undefined,
+            };
+          }
+        }
+      }
+    } catch {
+      // Cache lookup failed — proceed with normal synthesis
+    }
+  }
+
   const res = await synthesizeSpeech(
     {
       text: params.text,
@@ -108,6 +160,8 @@ export async function runAndPersistSynthesis(params: {
       model: params.model,
       emotion: params.emotion,
       speed: params.speed,
+      naturalPauses: params.naturalPauses,
+      normalizeStyle: params.normalizeStyle,
       stability: params.stability,
       similarityBoost: params.similarityBoost,
       format: params.format,
@@ -161,6 +215,7 @@ export async function runAndPersistSynthesis(params: {
   return {
     record,
     catalog: resolvedCatalog,
+    fromCache: false,
     audioUrl: buildAudioPublicUrl(params.baseUrl, record),
     fallbackReason: res.fallbackReason,
   };
@@ -288,11 +343,10 @@ export function createOvozLabMcpServer(
         .default("auto")
         .describe("Tavsiya: 'auto' — voiceId qaysi katalogga tegishli bo'lsa o'sha dvigatel qat'iy ishlatiladi."),
       model: z.string().optional(),
-      emotion: z
-        .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
-        .optional()
-        .default("warm"),
+      emotion: EMOTION_SCHEMA.optional().default("warm"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      naturalPauses: z.boolean().optional().default(false),
+      normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
     },
@@ -347,9 +401,7 @@ export function createOvozLabMcpServer(
               .describe("Har qator uchun alohida ovoz: 'hf-umid'/'Umid', 'hf-nilufar'/'Nilufar', 'gp-f1-news'/'Laylo'/'gapiring-female', 'gp-m1-news'/'Akmal'/'gapiring' va h.k."),
             provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
-            emotion: z
-              .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
-              .optional(),
+            emotion: EMOTION_SCHEMA.optional(),
             pauseAfterMs: z.number().int().min(100).max(3000).optional(),
           })
         )

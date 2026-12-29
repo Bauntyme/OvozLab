@@ -142,20 +142,70 @@ export function Sidebar({
         </div>
       </aside>
 
+      {/* Mobile Top Bar (brand, status, lang toggle, logout — accessible on phones!) */}
+      <header className="lg:hidden fixed top-0 inset-x-0 z-40 h-12 pt-safe border-b border-white/[0.08] bg-[#0E0E10]/95 backdrop-blur-md px-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/ovozlab-logo.png"
+            alt="OvozLab"
+            className="h-6 w-6 rounded-md object-cover border border-white/10 shrink-0"
+          />
+          <span className="text-[14px] font-semibold tracking-[-0.02em] text-white truncate">
+            {t.brand}
+          </span>
+          <span
+            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+              gpuReady ? "bg-emerald-400 animate-pulse" : "bg-zinc-600"
+            }`}
+          />
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={onToggleLang}
+            className="px-2 py-1 rounded border border-white/[0.08] bg-white/[0.03] text-[10px] font-mono text-zinc-300 cursor-pointer"
+          >
+            {lang.toUpperCase()}
+          </button>
+          {user && user.picture ? (
+            <img
+              src={user.picture}
+              alt={user.name}
+              className="h-6 w-6 rounded-full object-cover border border-white/10"
+              referrerPolicy="no-referrer"
+            />
+          ) : user ? (
+            <div className="h-6 w-6 rounded-full bg-zinc-800 border border-white/10 text-zinc-200 flex items-center justify-center text-[10px] font-semibold">
+              {user.name.charAt(0).toUpperCase()}
+            </div>
+          ) : null}
+          <button
+            onClick={onLogout}
+            title={t.nav.logout}
+            aria-label={t.nav.logout}
+            className="p-1.5 rounded text-zinc-400 hover:text-red-300 hover:bg-red-500/10 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
       {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0E0E10]/95 backdrop-blur-md px-1 py-1.5 flex items-center justify-around">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0E0E10]/95 backdrop-blur-md px-1 pt-1.5 pb-safe flex items-center justify-between">
         {ITEMS.map(({ id, icon: Icon }) => {
           const isActive = active === id;
           return (
             <button
               key={id}
               onClick={() => onChange(id)}
-              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-md text-[10px] font-medium transition ${
+              className={`relative flex-1 min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 rounded-md text-[9.5px] font-medium transition cursor-pointer ${
                 isActive ? "text-white" : "text-zinc-500"
               }`}
             >
-              <Icon className={`h-4 w-4 ${isActive ? "text-[#E85D2F]" : ""}`} />
-              <span>{t.nav[id].split(" ")[0]}</span>
+              {isActive && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] w-5 rounded-full bg-[#E85D2F]" />
+              )}
+              <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-[#E85D2F]" : ""}`} />
+              <span className="max-w-full truncate">{t.nav[id].split(" ")[0]}</span>
             </button>
           );
         })}

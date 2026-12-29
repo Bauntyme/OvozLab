@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ALL_EMOTIONS } from "@ovozlab/uzbek-nlp";
 import {
   BUILTIN_VOICES,
   GAPIRING_VOICES,
@@ -10,10 +11,12 @@ import {
   findFallbackHfVoice,
   parseWavDurationMs,
   resolveDialogueLinePlan,
+  resolveGapiringMarks,
   resolveProvider,
   resolveVoiceById,
   shutdownGapiringWorker,
   synthesizeWithGapiring,
+  translateTagsForGapiring,
   validateElevenLabsModelForUzbek,
 } from "../src/index.js";
 
@@ -195,5 +198,42 @@ describe("tts-core", () => {
       shutdownGapiringWorker();
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  });
+
+  it("maps all 22 emotions and native tags safely for Gapiring v2", () => {
+    const ROLE_MANNERS: Record<string, Set<string>> = {
+      operator: new Set(["neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "persuasive", "brisk", "serious"]),
+      assistant: new Set(["neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing", "serious"]),
+      assistant_formal: new Set(["neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing", "serious"]),
+      narrator: new Set(["book", "article", "news", "tale"]),
+      emotional: new Set(["angry", "upset", "irritated", "worried", "tired", "sceptical", "confused", "hurried", "joking", "grateful", "curious", "friendly", "calm", "elderly"]),
+    };
+    const HESITANT = new Set(["neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing"]);
+
+    for (const voice of GAPIRING_VOICES) {
+      for (const emotion of ALL_EMOTIONS) {
+        for (const speed of [0.8, 1.0, 1.2]) {
+          for (const naturalPauses of [false, true]) {
+            const m = resolveGapiringMarks(voice, emotion, speed, naturalPauses);
+            expect(ROLE_MANNERS[m.role]?.has(m.manner), `${voice.id}/${emotion}/${m.role}/${m.manner}`).toBe(true);
+            const optCount = (m.pace ? 1 : 0) + (m.serious ? 1 : 0) + (m.hesitant ? 1 : 0);
+            expect(optCount).toBeLessThanOrEqual(1);
+            if (m.serious) {
+              expect(m.role).toBe("narrator");
+              expect(["article", "news"]).toContain(m.manner);
+            }
+            if (m.hesitant) {
+              expect(m.role).toBe("assistant");
+              expect(HESITANT.has(m.manner)).toBe(true);
+            }
+          }
+        }
+      }
+    }
+
+    const translated = translateTagsForGapiring(
+      "[iliq] Salom! [nafas] Qalaysan? [kulib] Zo‘r! [xo‘rsinib] [pauza: 0.8s] [xursand] Tayyor."
+    );
+    expect(translated).toBe("Salom! [breath] Qalaysan? [laugh] Zo‘r! [sigh] [pause] Tayyor.");
   });
 });

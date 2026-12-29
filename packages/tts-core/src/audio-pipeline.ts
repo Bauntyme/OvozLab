@@ -86,7 +86,7 @@ export function parseWavDurationMs(buffer: Buffer): number {
 }
 
 const MASTER_CHAIN =
-  "highpass=f=75,equalizer=f=240:t=q:w=1.2:g=1.2,equalizer=f=7200:t=q:w=1.8:g=-1.5,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
+  "highpass=f=70,equalizer=f=190:t=q:w=1.1:g=1.3,equalizer=f=3100:t=q:w=1.5:g=0.7,equalizer=f=6800:t=q:w=2.0:g=-1.6,acompressor=threshold=-19dB:ratio=2.2:attack=15:release=140:makeup=1.5dB,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
 
 /**
  * Bir nechta audio bo'laklarni tabiiy pauza va ffmpeg loudnorm (-16 LUFS) bilan
@@ -125,6 +125,8 @@ export async function stitchAndMasterAudio(
           "-hide_banner",
           "-loglevel",
           "error",
+          "-threads",
+          "1",
           "-i",
           inPath,
           "-af",
@@ -165,6 +167,8 @@ export async function stitchAndMasterAudio(
           "-hide_banner",
           "-loglevel",
           "error",
+          "-threads",
+          "1",
           "-i",
           inPath,
           "-af",
@@ -227,6 +231,8 @@ export async function stitchAndMasterAudio(
         "-hide_banner",
         "-loglevel",
         "error",
+        "-threads",
+        "1",
         "-f",
         "concat",
         "-safe",

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { AVAILABLE_AUDIO_TAGS, buildSpeechPlan } from "@ovozlab/uzbek-nlp";
-import { getProviderStatuses, synthesizeDialogue } from "@ovozlab/tts-core";
+import { ALL_EMOTIONS, AVAILABLE_AUDIO_TAGS, buildSpeechPlan, type EmotionKey } from "@ovozlab/uzbek-nlp";
+import { getProviderStatuses, synthesizeDialogue, warmupGapiringWorker } from "@ovozlab/tts-core";
 import {
   ADMIN_USER_ID,
   SESSION_COOKIE_NAME,
@@ -331,7 +331,13 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.json(plan);
   });
 
+  app.post("/api/v1/warmup", authMw, (_req: Request, res: Response) => {
+    warmupGapiringWorker(appConfig.provider).catch(() => undefined);
+    res.json({ ok: true, warming: appConfig.provider.gapiringEnabled !== false });
+  });
+
   app.post("/api/v1/tts", authMw, async (req: Request, res: Response) => {
+    const emotionSchema = z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]);
     const schema = z.object({
       text: z.string().min(1).max(60000),
       voiceId: z.string().optional().default("gp-m1-news"),
@@ -340,11 +346,10 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         .optional()
         .default("auto"),
       model: z.string().optional(),
-      emotion: z
-        .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
-        .optional()
-        .default("neutral"),
+      emotion: emotionSchema.optional().default("neutral"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      naturalPauses: z.boolean().optional().default(false),
+      normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
       stability: z.number().min(0).max(1).optional(),
       similarityBoost: z.number().min(0).max(1).optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
@@ -374,6 +379,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         ...out.record,
         audioUrl: out.audioUrl,
         fallbackReason: out.fallbackReason,
+        fromCache: out.fromCache,
         generationMs: Date.now() - t0,
       });
     } catch (err) {
@@ -390,9 +396,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
             voiceId: z.string().min(1),
             provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
-            emotion: z
-              .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
-              .optional(),
+            emotion: z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]).optional(),
             pauseAfterMs: z.number().int().min(100).max(3000).optional(),
           })
         )
