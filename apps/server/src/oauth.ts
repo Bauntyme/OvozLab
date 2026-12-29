@@ -93,7 +93,7 @@ function renderConsentPage(params: {
           ${hiddenFields}
           <label for="pw">Admin parol</label>
           <input id="pw" name="password" type="password" required placeholder="OvozLab parolingizni kiriting"/>
-          <button type="submit" style="background:linear-gradient(135deg,#7c5cff,#14b8a6);">Parol bilan ruxsat berish</button>
+          <button type="submit">Parol bilan ruxsat berish</button>
         </form>`
       : "";
     bodyHtml = googleBtn + pwForm;
@@ -106,15 +106,15 @@ function renderConsentPage(params: {
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>OvozLab — ChatGPT MCP Ruxsat</title>
 <style>
-  body { margin:0; font-family:Inter,system-ui,sans-serif; background:#090b10; color:#f3f4f6; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
-  .card { width:100%; max-width:420px; background:#11141c; border:1px solid rgba(255,255,255,.1); border-radius:18px; padding:28px; box-shadow:0 24px 60px rgba(0,0,0,.5); }
-  .badge { display:inline-block; background:rgba(124,92,255,.18); color:#c4b5fd; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; margin-bottom:12px; }
-  h1 { margin:0 0 8px; font-size:22px; }
-  p { margin:0 0 18px; color:#9ca3af; font-size:14px; line-height:1.5; }
-  label { display:block; font-size:13px; color:#d1d5db; margin-bottom:6px; }
-  input[type=password] { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:#0a0d14; color:#fff; font-size:15px; margin-bottom:16px; }
-  button { width:100%; padding:12px; border-radius:10px; border:0; background:linear-gradient(135deg,#7c5cff,#14b8a6); color:#fff; font-weight:600; font-size:15px; cursor:pointer; }
-  .meta { margin-top:14px; font-size:12px; color:#6b7280; word-break:break-all; }
+  body { margin:0; font-family:Inter,system-ui,sans-serif; background:#0B0B0C; color:#F4F4F5; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .card { width:100%; max-width:400px; background:#111113; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:28px; }
+  .badge { display:inline-block; border:1px solid rgba(255,255,255,.1); background:#18181B; color:#A1A1AA; font-family:monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase; padding:4px 8px; border-radius:6px; margin-bottom:14px; }
+  h1 { margin:0 0 8px; font-size:21px; letter-spacing:-0.025em; }
+  p { margin:0 0 20px; color:#A1A1AA; font-size:13.5px; line-height:1.55; }
+  label { display:block; font-size:12px; color:#A1A1AA; margin-bottom:6px; }
+  input[type=password] { width:100%; box-sizing:border-box; padding:10px 12px; border-radius:8px; border:1px solid rgba(255,255,255,.1); background:#0B0B0C; color:#fff; font-size:14px; margin-bottom:14px; }
+  button { width:100%; padding:11px; border-radius:8px; border:0; background:#F4F4F5; color:#09090B; font-weight:600; font-size:13.5px; cursor:pointer; }
+  .meta { margin-top:16px; font-family:monospace; font-size:11px; color:#52525B; word-break:break-all; }
 </style>
 </head>
 <body>

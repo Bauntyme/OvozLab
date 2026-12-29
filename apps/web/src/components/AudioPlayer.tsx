@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Pause, Play, Volume2 } from "lucide-react";
+import { Download, Pause, Play } from "lucide-react";
 import { formatDuration } from "../api";
 import type { GenerationItem } from "../types";
 
@@ -7,20 +7,81 @@ interface AudioPlayerProps {
   item: GenerationItem | null;
 }
 
+const BAR_COUNT = 72;
+
+function fallbackPeaks(seed: string): number[] {
+  return Array.from({ length: BAR_COUNT }, (_, i) => {
+    const code = seed.charCodeAt(i % Math.max(1, seed.length));
+    const wave = Math.sin(i * 0.35) * 0.25 + 0.5;
+    return Math.max(0.14, Math.min(0.95, wave * 0.65 + ((code * (i + 3)) % 40) / 100));
+  });
+}
+
+function formatTimecode(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00.0";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  const tenths = Math.floor((seconds % 1) * 10);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
+}
+
 export function AudioPlayer({ item }: AudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(1);
+  const [hoverRatio, setHoverRatio] = useState<number | null>(null);
+  const [peaks, setPeaks] = useState<number[] | null>(null);
 
-  const bars = useMemo(() => {
-    const seed = item?.id || "ovozlab";
-    return Array.from({ length: 48 }, (_, i) => {
-      const code = seed.charCodeAt(i % seed.length);
-      return 22 + ((code * (i + 7)) % 72);
-    });
-  }, [item?.id]);
+  const fallback = useMemo(() => fallbackPeaks(item?.id || "ovozlab"), [item?.id]);
+  const bars = peaks ?? fallback;
+
+  // Decode real audio peaks with Web Audio API
+  useEffect(() => {
+    if (!item?.audioUrl) return;
+    let cancelled = false;
+    setPeaks(null);
+
+    fetch(item.audioUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("fetch"))))
+      .then((buf) => {
+        const AudioCtx =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) throw new Error("no AudioContext");
+        const ctx = new AudioCtx();
+        return ctx
+          .decodeAudioData(buf.slice(0))
+          .then((decoded) => {
+            const channel = decoded.getChannelData(0);
+            const block = Math.max(1, Math.floor(channel.length / BAR_COUNT));
+            const out: number[] = [];
+            let maxPeak = 0.001;
+            for (let i = 0; i < BAR_COUNT; i++) {
+              const start = i * block;
+              let sum = 0;
+              for (let j = 0; j < block && start + j < channel.length; j++) {
+                const v = Math.abs(channel[start + j]);
+                if (v > sum) sum = v;
+              }
+              out.push(sum);
+              if (sum > maxPeak) maxPeak = sum;
+            }
+            if (!cancelled) {
+              setPeaks(out.map((v) => Math.max(0.1, Math.min(1, v / maxPeak))));
+            }
+          })
+          .finally(() => ctx.close().catch(() => undefined));
+      })
+      .catch(() => {
+        if (!cancelled) setPeaks(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id, item?.audioUrl]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -34,10 +95,57 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
       .catch(() => setPlaying(false));
   }, [item?.id, item?.audioUrl]);
 
-  if (!item) return null;
-
-  const total = duration > 0 ? duration : item.durationMs / 1000;
+  const total = duration > 0 ? duration : (item?.durationMs || 0) / 1000;
   const progress = total > 0 ? Math.min(1, currentTime / total) : 0;
+
+  // High-DPI canvas waveform renderer
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !item) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(rect.width));
+    const h = Math.max(1, Math.floor(rect.height));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const step = w / bars.length;
+    const barW = Math.max(1.5, Math.min(3, step * 0.55));
+    const mid = h / 2;
+
+    for (let i = 0; i < bars.length; i++) {
+      const ratio = i / bars.length;
+      const barH = Math.max(3, bars[i] * (h - 4));
+      const x = i * step + (step - barW) / 2;
+      const y = mid - barH / 2;
+
+      if (ratio <= progress) {
+        ctx.fillStyle = "#F4F4F5";
+      } else if (hoverRatio !== null && ratio <= hoverRatio) {
+        ctx.fillStyle = "rgba(244,244,245,0.42)";
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+      }
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, barH, 1.5);
+      ctx.fill();
+    }
+
+    // Playhead indicator
+    if (total > 0) {
+      const px = Math.min(w - 1, Math.max(0, progress * w));
+      ctx.fillStyle = "#E85D2F";
+      ctx.fillRect(px, 0, 1.5, h);
+    }
+  }, [bars, progress, hoverRatio, total, item]);
+
+  if (!item) return null;
 
   const togglePlay = () => {
     const audio = audioRef.current;
@@ -68,7 +176,7 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
     : `${item.audioUrl}?download=1`;
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#111520]/95 backdrop-blur-xl p-4 shadow-2xl shadow-black/40">
+    <div className="border-t border-white/[0.08] bg-[#0E0E10] px-4 sm:px-6 py-3">
       <audio
         ref={audioRef}
         src={item.audioUrl}
@@ -77,81 +185,71 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
         onEnded={() => setPlaying(false)}
       />
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-3 sm:gap-4">
+        {/* Play / Pause */}
         <button
           onClick={togglePlay}
-          className="h-11 w-11 shrink-0 rounded-full bg-gradient-to-br from-violet-500 to-teal-400 text-white flex items-center justify-center shadow-lg shadow-violet-500/25 hover:scale-105 transition cursor-pointer"
+          className="h-9 w-9 shrink-0 rounded-full bg-[#F4F4F5] hover:bg-white text-[#09090B] flex items-center justify-center transition cursor-pointer"
+          aria-label={playing ? "Pause" : "Play"}
         >
-          {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 ml-0.5" />}
+          {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
         </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1.5 flex-wrap">
-            <span className="font-semibold text-zinc-100">{item.voiceName}</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono uppercase">
-              {item.providerUsed}
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-mono uppercase">
-              {item.format}
-            </span>
-            {item.fallbackUsed && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
-                Fallback
+        {/* Meta + Waveform */}
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-medium text-zinc-100 truncate">{item.voiceName}</span>
+              <span className="text-zinc-600">•</span>
+              <span className="font-mono text-zinc-500 uppercase">{item.format}</span>
+              <span className="hidden sm:inline font-mono text-zinc-600">
+                {item.modelUsed || "navoiy-tts"}
               </span>
-            )}
+            </div>
+            <div className="font-mono text-[11px] tabular-nums text-zinc-400 shrink-0">
+              <span className="text-zinc-100">{formatTimecode(currentTime)}</span>
+              <span className="text-zinc-600 mx-1">/</span>
+              <span>{formatDuration(total * 1000)}</span>
+            </div>
           </div>
 
-          <div
-            className="flex items-end gap-[3px] h-9 cursor-pointer group"
+          <canvas
+            ref={canvasRef}
+            className="w-full h-7 block cursor-pointer"
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setHoverRatio(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
+            }}
+            onMouseLeave={() => setHoverRatio(null)}
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
             }}
-          >
-            {bars.map((h, i) => {
-              const active = i / bars.length <= progress;
-              return (
-                <div
-                  key={i}
-                  className={`flex-1 rounded-full transition-colors ${
-                    active
-                      ? "bg-gradient-to-t from-violet-500 to-teal-300"
-                      : "bg-white/15 group-hover:bg-white/25"
-                  }`}
-                  style={{ height: `${h}%` }}
-                />
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 mt-1">
-            <span>{formatDuration(currentTime * 1000)}</span>
-            <span>{formatDuration(total * 1000)}</span>
-          </div>
+          />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={cycleRate}
-            className="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-xs font-mono text-zinc-200 cursor-pointer"
+            className="px-2 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-mono tabular-nums text-zinc-300 transition cursor-pointer"
           >
-            {rate}×
+            {rate.toFixed(rate === 1 ? 0 : 2)}×
           </button>
           <a
             href={downloadHref}
             download
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-medium text-white transition"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.1] text-[11px] font-medium text-zinc-100 transition"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>{item.format.toUpperCase()}</span>
+            <span className="hidden sm:inline uppercase">{item.format}</span>
           </a>
         </div>
       </div>
 
       {item.fallbackUsed && item.fallbackReason && (
-        <div className="mt-2.5 flex items-center gap-2 text-[11px] text-amber-200/80 bg-amber-500/10 rounded-lg px-3 py-1.5">
-          <Volume2 className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Zaxira provayder ishlatildi: {item.fallbackReason}</span>
+        <div className="mt-2 text-[11px] font-mono text-amber-300/90">
+          Zaxira provayder ishlatildi: {item.fallbackReason}
         </div>
       )}
     </div>

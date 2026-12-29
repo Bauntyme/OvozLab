@@ -69,14 +69,15 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${title} — OvozLab</title>
 <style>
-  body { margin:0; font-family:Inter,system-ui,sans-serif; background:#090b10; color:#e5e7eb; line-height:1.65; }
-  main { max-width:760px; margin:0 auto; padding:48px 20px 64px; }
-  a { color:#a78bfa; text-decoration:none; }
-  h1 { color:#fff; font-size:28px; margin-bottom:8px; }
-  h2 { color:#f3f4f6; font-size:18px; margin-top:28px; }
-  p, li { color:#9ca3af; font-size:15px; }
-  .badge { display:inline-block; background:rgba(124,92,255,.18); color:#c4b5fd; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; margin-bottom:14px; }
-  .card { background:#11141c; border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:24px; margin-top:20px; }
+  body { margin:0; font-family:Inter,system-ui,sans-serif; background:#0B0B0C; color:#F4F4F5; line-height:1.65; }
+  main { max-width:740px; margin:0 auto; padding:56px 20px 64px; }
+  a { color:#E85D2F; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  h1 { color:#fff; font-size:28px; letter-spacing:-0.03em; margin:0 0 8px; }
+  h2 { color:#F4F4F5; font-size:16px; margin-top:26px; }
+  p, li { color:#A1A1AA; font-size:14px; }
+  .badge { display:inline-block; border:1px solid rgba(255,255,255,.12); background:#111113; color:#A1A1AA; font-family:monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase; padding:4px 8px; border-radius:6px; margin-bottom:16px; }
+  .card { background:#111113; border:1px solid rgba(255,255,255,.07); border-radius:12px; padding:24px 28px; margin-top:20px; }
 </style>
 </head>
 <body>

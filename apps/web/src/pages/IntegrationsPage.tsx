@@ -10,7 +10,7 @@ interface IntegrationsPageProps {
 export function IntegrationsPage({ meta }: IntegrationsPageProps) {
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
-  const [keyName, setKeyName] = useState("Akamning ChatGPT");
+  const [keyName, setKeyName] = useState("");
   const [newRawKey, setNewRawKey] = useState("");
   const [copied, setCopied] = useState<string>("");
 
@@ -40,75 +40,74 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-white">ChatGPT & MCP Ulash Markazi</h2>
-        <p className="text-sm text-zinc-400 mt-0.5">
-          Render’dagi bitta HTTPS havola orqali ChatGPT, Custom GPT, Claude va Antigravity’ga ulang
+      <div className="border-b border-white/[0.06] pb-5">
+        <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">ChatGPT & MCP</h2>
+        <p className="text-[13px] text-zinc-400 mt-1">
+          Streamable HTTP MCP, OpenAPI 3.1 va shaxsiy API kalitlar boshqaruvi
         </p>
       </div>
 
       {/* System Status */}
       {meta && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {meta.providers.map((p) => (
-            <div key={p.id} className="rounded-2xl border border-white/8 bg-[#10141d]/90 p-4">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-sm font-semibold text-white">{p.name}</span>
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                    p.configured
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-zinc-500/15 text-zinc-400"
-                  }`}
-                >
+            <div key={p.id} className="rounded-xl border border-white/[0.07] bg-[#111113] p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-white">{p.name}</span>
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.06em] text-zinc-400">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      p.configured ? "bg-emerald-400" : "bg-zinc-600"
+                    }`}
+                  />
                   {p.configured ? "Faol" : "Ulanmagan"}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">{p.descriptionUz}</p>
-              <div className="text-[11px] text-violet-300 mt-2 font-mono">{p.costLabelUz}</div>
+              <p className="text-[12px] text-zinc-400 leading-relaxed">{p.descriptionUz}</p>
+              <div className="text-[11px] font-mono text-zinc-500 pt-1">{p.costLabelUz}</div>
             </div>
           ))}
         </div>
       )}
 
       {/* Endpoints */}
-      <div className="rounded-2xl border border-white/10 bg-[#10141d]/90 p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-white">Ulash havolalari</h3>
+      <div className="rounded-xl border border-white/[0.07] bg-[#111113] p-5 space-y-4">
+        <h3 className="text-[13px] font-semibold text-white">Ulash manzillari</h3>
 
         {[
-          { label: "MCP Streamable HTTP URL (ChatGPT Plugin)", key: "mcp", val: meta?.mcpUrl || "" },
+          { label: "MCP Streamable HTTP URL (ChatGPT Connector)", key: "mcp", val: meta?.mcpUrl || "" },
           { label: "OpenAPI 3.1 Schema (Custom GPT Actions)", key: "oas", val: meta?.openApiUrl || "" },
         ].map((row) => (
-          <div key={row.key} className="space-y-1">
-            <div className="text-xs text-zinc-400">{row.label}</div>
+          <div key={row.key} className="space-y-1.5">
+            <div className="text-[11px] text-zinc-500">{row.label}</div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 rounded-xl border border-white/8 bg-[#090c13] px-3 py-2.5 text-xs font-mono text-teal-300 truncate">
+              <code className="flex-1 rounded-lg border border-white/[0.07] bg-[#0B0B0C] px-3 py-2 text-[12px] font-mono text-zinc-200 truncate">
                 {row.val}
               </code>
               <button
                 onClick={() => copy(row.key, row.val)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/8 hover:bg-white/14 text-xs text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/[0.09] bg-white/[0.04] hover:bg-white/[0.09] text-[12px] text-zinc-100 cursor-pointer transition shrink-0"
               >
-                {copied === row.key ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied === row.key ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-zinc-400" />}
                 {copied === row.key ? "Nusxalandi" : "Nusxa"}
               </button>
             </div>
           </div>
         ))}
 
-        <div className="rounded-xl bg-violet-500/8 border border-violet-500/20 p-3.5 text-xs text-zinc-300 leading-relaxed space-y-1">
-          <div className="font-semibold text-violet-300">ChatGPT’ga ulash (har bir foydalanuvchi uchun 3 qadam):</div>
-          <div>1. ChatGPT’da <b>Plugins / Settings → Add custom MCP server</b> bo‘limini oching.</div>
-          <div>2. URL sifatida yuqoridagi <b>/mcp</b> manzilini qo‘ying, Auth: <b>OAuth</b> tanlang.</div>
-          <div>3. Ochilgan oynada <b>Google bilan kirish</b> (yoki admin parol) orqali ruxsat bering — tayyor! Har kimning audiolari, lug‘ati va kalitlari alohida saqlanadi.</div>
+        <div className="border-t border-white/[0.06] pt-4 text-[12px] text-zinc-400 leading-relaxed space-y-1">
+          <div className="text-zinc-200 font-medium">ChatGPT’ga ulash (3 qadam):</div>
+          <div>1. <span className="text-zinc-300">Settings → Apps / Connectors → Add custom MCP server</span> bo‘limini oching.</div>
+          <div>2. URL sifatida yuqoridagi <code className="font-mono text-zinc-200">/mcp</code> manzilini qo‘ying va Auth: <code className="font-mono text-zinc-200">OAuth</code> tanlang.</div>
+          <div>3. Google akkauntingiz bilan tasdiqlang — tayyor.</div>
         </div>
       </div>
 
       {/* API Keys */}
-      <div className="rounded-2xl border border-white/10 bg-[#10141d]/90 p-5 space-y-4">
+      <div className="rounded-xl border border-white/[0.07] bg-[#111113] p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-violet-400" />
-          <h3 className="text-sm font-semibold text-white">Bearer API Kalitlar (Custom GPT / OpenAI API / Claude)</h3>
+          <KeyRound className="h-4 w-4 text-zinc-400" />
+          <h3 className="text-[13px] font-semibold text-white">Bearer API kalitlar</h3>
         </div>
 
         <form onSubmit={createKey} className="flex flex-wrap gap-2">
@@ -116,26 +115,26 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
             value={keyName}
             onChange={(e) => setKeyName(e.target.value)}
             placeholder="Kalit nomi (masalan: ChatGPT)"
-            className="flex-1 min-w-[200px] rounded-xl border border-white/10 bg-[#090c13] px-3 py-2 text-sm text-white"
+            className="flex-1 min-w-[200px] rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2 text-[13px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/25"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F4F4F5] hover:bg-white text-[12.5px] font-semibold text-[#09090B] cursor-pointer transition"
           >
-            <Plus className="h-4 w-4" /> Kalit yaratish
+            <Plus className="h-3.5 w-3.5" /> Kalit yaratish
           </button>
         </form>
 
         {newRawKey && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
-            <div className="text-xs text-emerald-200 font-medium">
-              Bu kalit faqat BIR MARTA ko‘rsatiladi — hoziroq saqlab oling!
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-2">
+            <div className="text-[12px] text-emerald-200 font-medium">
+              Bu kalit faqat bir marta ko‘rsatiladi — hoziroq saqlab oling.
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 text-xs font-mono text-white break-all">{newRawKey}</code>
+              <code className="flex-1 text-[12px] font-mono text-white break-all">{newRawKey}</code>
               <button
                 onClick={() => copy("newkey", newRawKey)}
-                className="px-3 py-1.5 rounded-lg bg-emerald-500/25 text-xs text-emerald-100 cursor-pointer"
+                className="px-3 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] font-medium text-emerald-100 cursor-pointer shrink-0"
               >
                 {copied === "newkey" ? "Nusxalandi" : "Nusxa"}
               </button>
@@ -143,22 +142,22 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
           </div>
         )}
 
-        <div className="divide-y divide-white/6">
+        <div className="divide-y divide-white/[0.06]">
           {keys.length === 0 && (
-            <div className="py-3 text-xs text-zinc-500">Hozircha API kalit yo‘q.</div>
+            <div className="py-3 text-[12px] text-zinc-500">Hozircha API kalit yo‘q.</div>
           )}
           {keys.map((k) => (
-            <div key={k.id} className="flex items-center justify-between py-2.5 text-xs">
+            <div key={k.id} className="flex items-center justify-between py-2.5 text-[12px]">
               <div>
-                <span className="font-medium text-white">{k.name}</span>
-                <span className="ml-2 font-mono text-zinc-400">{k.prefix}</span>
+                <span className="font-medium text-zinc-100">{k.name}</span>
+                <span className="ml-2.5 font-mono text-zinc-500">{k.prefix}</span>
               </div>
               <button
                 onClick={async () => {
                   await api.deleteKey(k.id);
                   await load();
                 }}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 cursor-pointer transition"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -168,21 +167,26 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
       </div>
 
       {/* Audit Log */}
-      <div className="rounded-2xl border border-white/10 bg-[#10141d]/90 p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-white">Oxirgi harakatlar (MCP / API / Web)</h3>
-        <div className="space-y-1.5 max-h-64 overflow-y-auto">
-          {logs.length === 0 && <div className="text-xs text-zinc-500">Hozircha log yo‘q.</div>}
+      <div className="rounded-xl border border-white/[0.07] bg-[#111113] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-white/[0.06]">
+          <h3 className="text-[13px] font-semibold text-white">Oxirgi harakatlar</h3>
+        </div>
+        <div className="divide-y divide-white/[0.05] max-h-72 overflow-y-auto">
+          {logs.length === 0 && (
+            <div className="p-5 text-[12px] text-zinc-500">Hozircha yozuv yo‘q.</div>
+          )}
           {logs.map((l) => (
             <div
               key={l.id}
-              className="flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg bg-white/3 px-3 py-2 font-mono"
+              className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] px-5 py-2.5 font-mono"
             >
-              <div>
-                <span className="text-violet-300 uppercase">[{l.source}]</span>{" "}
-                <span className="text-white">{l.action}</span>{" "}
-                <span className="text-zinc-400">— {l.detail}</span>
+              <div className="min-w-0">
+                <span className="text-[#E85D2F] uppercase">{l.source}</span>
+                <span className="text-zinc-600 mx-2">·</span>
+                <span className="text-zinc-200">{l.action}</span>
+                <span className="text-zinc-500 ml-2">{l.detail}</span>
               </div>
-              <span className="text-[10px] text-zinc-500">
+              <span className="text-[10.5px] tabular-nums text-zinc-600 shrink-0">
                 {new Date(l.createdAt).toLocaleString()}
               </span>
             </div>

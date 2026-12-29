@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Play, Trash2, UploadCloud } from "lucide-react";
+import { Loader2, Play, Trash2, Upload } from "lucide-react";
 import { api } from "../api";
 import { AudioPlayer } from "../components/AudioPlayer";
 import { VoiceCard } from "../components/VoiceCard";
@@ -41,7 +41,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
       const res = await api.synthesize({
         text,
         voiceId: voice.id,
-        provider: "auto",
+        provider: "hf_space",
         emotion: "warm",
         speed: 1.0,
         format: "mp3",
@@ -74,7 +74,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
       setDescription("");
       setFile(null);
       setConsent(false);
-      setMsg("Ovoz muvaffaqiyatli saqlandi! HF ZeroGPU Space ulanganda shu ovozda gapiradi.");
+      setMsg("Ovoz muvaffaqiyatli saqlandi.");
       onRefresh();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Yuklash xatosi");
@@ -85,19 +85,19 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.06] pb-5">
         <div>
-          <h2 className="text-2xl font-bold text-white">Ovozlar kutubxonasi</h2>
-          <p className="text-sm text-zinc-400 mt-0.5">
-            Navoiy TTS GPU: qiz bola (Nilufar, Sevara) va erkak (Davron, Umid) ovozlari hamda klonlash
+          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Ovozlar</h2>
+          <p className="text-[13px] text-zinc-400 mt-1">
+            Navoiy TTS GPU ovozlari va rozilik bilan klonlangan shaxsiy profillar
           </p>
         </div>
 
-        <div className="flex gap-1.5 bg-white/5 p-1 rounded-xl text-xs">
+        <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
           {(
             [
-              ["all", "Hammasi"],
-              ["female", "Qiz bola / Ayol"],
+              ["all", "Barchasi"],
+              ["female", "Ayol / Qiz"],
               ["male", "Erkak"],
               ["cloned", "Klonlangan"],
             ] as const
@@ -105,8 +105,8 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
             <button
               key={id}
               onClick={() => setFilter(id)}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                filter === id ? "bg-violet-500/30 text-white" : "text-zinc-400 hover:text-white"
+              className={`px-3 py-1 rounded transition cursor-pointer ${
+                filter === id ? "bg-white/[0.12] text-white font-medium" : "text-zinc-500 hover:text-zinc-300"
               }`}
             >
               {label}
@@ -115,9 +115,13 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         </div>
       </div>
 
-      <AudioPlayer item={previewAudio} />
+      {previewAudio && (
+        <div className="rounded-xl border border-white/[0.08] overflow-hidden">
+          <AudioPlayer item={previewAudio} />
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
         {filtered.map((voice) => (
           <VoiceCard
             key={voice.id}
@@ -131,12 +135,12 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
                     testVoice(voice);
                   }}
                   disabled={testingId === voice.id}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-violet-500/25 text-xs text-white cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.09] text-[11px] font-medium text-zinc-200 cursor-pointer transition"
                 >
                   {testingId === voice.id ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
                   ) : (
-                    <Play className="h-3 w-3" />
+                    <Play className="h-2.5 w-2.5 fill-current" />
                   )}
                   Sinov
                 </button>
@@ -147,7 +151,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
                       await api.deleteVoice(voice.id);
                       onRefresh();
                     }}
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                    className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer transition"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -161,14 +165,16 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
       {/* Clone Upload */}
       <form
         onSubmit={uploadClone}
-        className="rounded-2xl border border-white/10 bg-[#10141d]/90 p-5 space-y-4"
+        className="rounded-xl border border-white/[0.07] bg-[#111113] p-5 sm:p-6 space-y-4"
       >
-        <div className="flex items-center gap-2.5">
-          <UploadCloud className="h-5 w-5 text-violet-400" />
+        <div className="flex items-start gap-3">
+          <div className="h-9 w-9 shrink-0 rounded-lg border border-white/[0.08] bg-[#18181B] flex items-center justify-center text-zinc-300">
+            <Upload className="h-4 w-4" />
+          </div>
           <div>
-            <h3 className="text-sm font-semibold text-white">Yangi ovoz klonlash (HF ZeroGPU)</h3>
-            <p className="text-xs text-zinc-400">
-              Robot ovoz chiqmasligi uchun sun’iy audio emas, telefonda/diktofonda shovqinsiz yozilgan 10–25 soniyalik <b>haqiqiy odam ovozi</b> yuklang (rozilik bilan!).
+            <h3 className="text-[14px] font-semibold text-white">Yangi ovoz klonlash</h3>
+            <p className="text-[12px] text-zinc-400 mt-0.5 leading-relaxed">
+              Tabiiy natija uchun shovqinsiz yozilgan 10–25 soniyalik haqiqiy inson ovozini yuklang (egasi roziligi bilan).
             </p>
           </div>
         </div>
@@ -179,48 +185,52 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
             onChange={(e) => setName(e.target.value)}
             required
             placeholder="Ovoz nomi (masalan: Gulnora)"
-            className="rounded-xl border border-white/10 bg-[#090c13] px-3 py-2.5 text-sm text-white"
+            className="rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2 text-[13px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/25"
           />
           <select
             value={gender}
             onChange={(e) => setGender(e.target.value as VoiceGender)}
-            className="rounded-xl border border-white/10 bg-[#090c13] px-3 py-2.5 text-sm text-white"
+            className="rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2 text-[13px] text-white focus:outline-none"
           >
             <option value="female">Qiz bola / Ayol</option>
-            <option value="male">O‘g‘il bola / Erkak</option>
+            <option value="male">Erkak</option>
           </select>
-          <input
-            type="file"
-            accept="audio/*"
-            required
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="rounded-xl border border-white/10 bg-[#090c13] px-3 py-2 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-violet-500/20 file:px-3 file:py-1 file:text-violet-200"
-          />
+          <label className="flex items-center gap-2 rounded-lg border border-dashed border-white/[0.15] hover:border-white/[0.3] bg-[#0B0B0C] px-3 py-2 text-[12px] text-zinc-300 cursor-pointer transition min-w-0">
+            <Upload className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+            <span className="truncate">{file ? file.name : "Audio namuna tanlash (.wav/.mp3)"}</span>
+            <input
+              type="file"
+              accept="audio/*"
+              required
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              className="sr-only"
+            />
+          </label>
         </div>
 
         <input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Qisqa izoh (ixtiyoriy)"
-          className="w-full rounded-xl border border-white/10 bg-[#090c13] px-3 py-2 text-sm text-white"
+          className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2 text-[13px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/25"
         />
 
-        <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
+        <label className="flex items-center gap-2.5 text-[12px] text-zinc-400 cursor-pointer">
           <input
             type="checkbox"
             checked={consent}
             onChange={(e) => setConsent(e.target.checked)}
-            className="accent-violet-500"
+            className="accent-[#F4F4F5]"
           />
           <span>Bu ovoz menga tegishli yoki egasidan rasmiy rozilik olingan.</span>
         </label>
 
-        {msg && <div className="text-xs text-teal-300">{msg}</div>}
+        {msg && <div className="text-[12px] text-emerald-300 font-mono">{msg}</div>}
 
         <button
           type="submit"
           disabled={uploading || !consent || !file || !name.trim()}
-          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-teal-500 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+          className="px-4 py-2 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[12.5px] font-semibold disabled:opacity-40 cursor-pointer transition"
         >
           {uploading ? "Yuklanmoqda..." : "Ovozni saqlash"}
         </button>

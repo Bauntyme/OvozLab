@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, Play, Plus, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { AudioPlayer } from "../components/AudioPlayer";
 import type { AudioFormat, GenerationItem, VoiceInfo } from "../types";
@@ -78,7 +78,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
             text,
             pauseAfterMs,
           })),
-        provider: "auto",
+        provider: "hf_space",
         format,
         speed: 1.0,
       });
@@ -92,51 +92,54 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.06] pb-5">
         <div>
-          <h2 className="text-2xl font-bold text-white">Ko‘p ovozli Dialog / Podkast</h2>
-          <p className="text-sm text-zinc-400 mt-0.5">
-            Qiz bola va o‘g‘il bola ovozlarini navbatma-navbat bitta audio faylga birlashtiring
+          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">Dialog & Podkast</h2>
+          <p className="text-[13px] text-zinc-400 mt-1">
+            Bir nechta diktor qatorlarini pauza bilan bitta audio trekka yig‘ing
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select
-            value={format}
-            onChange={(e) => setFormat(e.target.value as AudioFormat)}
-            className="rounded-xl border border-white/10 bg-[#10141d] px-3 py-2 text-xs text-white"
-          >
-            <option value="mp3">MP3</option>
-            <option value="ogg">OGG (Telegram)</option>
-            <option value="wav">WAV</option>
-          </select>
+          <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06]">
+            {(["mp3", "ogg", "wav"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                onClick={() => setFormat(fmt)}
+                className={`px-2.5 py-1 rounded text-[11px] font-mono uppercase cursor-pointer transition ${
+                  format === fmt ? "bg-white/[0.12] text-white" : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+          </div>
           <button
             onClick={addLine}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/10 bg-white/6 hover:bg-white/12 text-xs font-medium text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] text-[12px] font-medium text-white cursor-pointer transition"
           >
             <Plus className="h-3.5 w-3.5" /> Qator qo‘shish
           </button>
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="rounded-xl border border-white/[0.07] bg-[#111113] divide-y divide-white/[0.06] overflow-hidden">
         {lines.map((line, idx) => (
-          <div
-            key={line.id}
-            className="rounded-2xl border border-white/8 bg-[#10141d]/90 p-4 space-y-3"
-          >
+          <div key={line.id} className="p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-mono text-zinc-500 w-6">#{idx + 1}</span>
+              <span className="text-[11px] font-mono tabular-nums text-zinc-600 w-6">
+                {String(idx + 1).padStart(2, "0")}
+              </span>
               <input
                 value={line.speaker}
                 onChange={(e) => updateLine(line.id, { speaker: e.target.value })}
                 placeholder="Ism"
-                className="w-32 rounded-lg border border-white/10 bg-[#090c13] px-2.5 py-1.5 text-xs text-white"
+                className="w-28 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
               />
               <select
                 value={line.voiceId}
                 onChange={(e) => updateLine(line.id, { voiceId: e.target.value })}
-                className="flex-1 min-w-[180px] rounded-lg border border-white/10 bg-[#090c13] px-2.5 py-1.5 text-xs text-white"
+                className="flex-1 min-w-[170px] rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2.5 py-1.5 text-[12px] text-white focus:outline-none focus:border-white/25"
               >
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -144,37 +147,39 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
                   </option>
                 ))}
               </select>
-              <input
-                type="number"
-                min={100}
-                max={3000}
-                step={50}
-                value={line.pauseAfterMs}
-                onChange={(e) => updateLine(line.id, { pauseAfterMs: Number(e.target.value) })}
-                className="w-24 rounded-lg border border-white/10 bg-[#090c13] px-2.5 py-1.5 text-xs text-zinc-300 font-mono"
-                title="Pauza (ms)"
-              />
-              <span className="text-[11px] text-zinc-500">ms</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={100}
+                  max={3000}
+                  step={50}
+                  value={line.pauseAfterMs}
+                  onChange={(e) => updateLine(line.id, { pauseAfterMs: Number(e.target.value) })}
+                  className="w-20 rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2 py-1.5 text-[12px] text-zinc-300 font-mono tabular-nums focus:outline-none"
+                  title="Pauza (ms)"
+                />
+                <span className="text-[10px] font-mono text-zinc-600">ms</span>
+              </div>
               <button
                 onClick={() => removeLine(line.id)}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer ml-auto"
+                className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 cursor-pointer ml-auto transition"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
             <textarea
               rows={2}
               value={line.text}
               onChange={(e) => updateLine(line.id, { text: e.target.value })}
-              placeholder="Shu diktor aytadigan gap..."
-              className="w-full rounded-xl border border-white/8 bg-[#090c13] p-3 text-sm text-zinc-100 focus:outline-none focus:border-violet-500/60"
+              placeholder="Shu diktor aytadigan matn..."
+              className="w-full rounded-md bg-transparent pl-8 pr-2 py-1 text-[14px] leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none resize-none"
             />
           </div>
         ))}
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
           {error}
         </div>
       )}
@@ -183,14 +188,18 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         <button
           onClick={runDialogue}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-teal-500 text-sm font-semibold text-white shadow-lg shadow-violet-500/20 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 cursor-pointer transition"
         >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" />}
           Dialog audio yaratish
         </button>
       </div>
 
-      <AudioPlayer item={audio} />
+      {audio && (
+        <div className="rounded-xl border border-white/[0.08] overflow-hidden">
+          <AudioPlayer item={audio} />
+        </div>
+      )}
     </div>
   );
 }

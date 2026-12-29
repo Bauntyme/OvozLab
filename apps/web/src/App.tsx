@@ -44,8 +44,9 @@ export function App() {
 
   if (authState === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-zinc-400">
-        Yuklanmoqda...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#0B0B0C] text-xs font-mono uppercase tracking-[0.14em] text-zinc-500">
+        <img src="/ovozlab-logo.png" alt="OvozLab" className="h-8 w-8 rounded-lg opacity-80" />
+        <span>Yuklanmoqda</span>
       </div>
     );
   }
@@ -61,13 +62,16 @@ export function App() {
     );
   }
 
+  const gpuReady = Boolean(meta?.providers.some((p) => p.id === "hf_space" && p.configured));
+
   return (
-    <div className="min-h-screen flex bg-transparent text-zinc-100">
+    <div className="min-h-screen flex bg-[#0B0B0C] text-[#F4F4F5]">
       <Sidebar
         active={page}
         onChange={setPage}
         lang={lang}
         user={user}
+        gpuReady={gpuReady}
         onToggleLang={() => setLang((l) => (l === "uz" ? "en" : "uz"))}
         onLogout={async () => {
           await api.logout();
@@ -76,7 +80,7 @@ export function App() {
         }}
       />
 
-      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8 max-w-7xl mx-auto w-full">
+      <main className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
         {page === "studio" && (
           <StudioPage
             voices={voices}
@@ -86,15 +90,19 @@ export function App() {
             onGenerated={(item) => setLatestAudio(item)}
           />
         )}
-        {page === "dialogue" && (
-          <DialoguePage voices={voices} onGenerated={(item) => setLatestAudio(item)} />
+        {page !== "studio" && (
+          <div className="flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-7 sm:py-9">
+            {page === "dialogue" && (
+              <DialoguePage voices={voices} onGenerated={(item) => setLatestAudio(item)} />
+            )}
+            {page === "voices" && (
+              <VoicesPage voices={voices} onRefresh={() => loadBootstrap().catch(() => undefined)} />
+            )}
+            {page === "dictionary" && <DictionaryPage />}
+            {page === "history" && <HistoryPage />}
+            {page === "integrations" && <IntegrationsPage meta={meta} />}
+          </div>
         )}
-        {page === "voices" && (
-          <VoicesPage voices={voices} onRefresh={() => loadBootstrap().catch(() => undefined)} />
-        )}
-        {page === "dictionary" && <DictionaryPage />}
-        {page === "history" && <HistoryPage />}
-        {page === "integrations" && <IntegrationsPage meta={meta} />}
       </main>
     </div>
   );

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import {
+  Check,
   Eye,
   Languages,
   Loader2,
-  Sparkles,
-  Wand2,
+  Play,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { api, quickCyrToLat } from "../api";
 import { AudioPlayer } from "../components/AudioPlayer";
@@ -19,7 +21,7 @@ import type {
 } from "../types";
 
 const COMPLEX_SAMPLE =
-  "[iliq] Assalomu alaykum! 2026-yil 29-dekabr soat 15:30 da O‘zR bo‘ylab $1,250.50 qiymatdagi AI loyihamiz ishga tushdi. [pauza: 0.7s] Natijalar 50% tezroq bo‘lishi kutilmoqda; biroq, avval sinovdan o‘tkazamiz!";
+  "[iliq] Assalomu alaykum! 2026-yil 29-dekabr soat 15:30 da O‘zR bo‘ylab $1,250.50 qiymatdagi loyihamiz ishga tushdi. [pauza: 0.7s] Natijalar 50% tezroq bo‘lishi kutilmoqda; biroq, avval sinovdan o‘tkazamiz!";
 
 interface StudioPageProps {
   voices: VoiceInfo[];
@@ -72,14 +74,14 @@ export function StudioPage({
       const res = await api.normalize(text, scriptMode, pauseScale);
       setPreview(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Preview xatosi");
+      setError(err instanceof Error ? err.message : "Tekshirish xatosi");
     } finally {
       setPreviewLoading(false);
     }
   };
 
   const handleGenerate = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || loading) return;
     setLoading(true);
     setError("");
     try {
@@ -105,325 +107,380 @@ export function StudioPage({
 
   const hasHf = providers.some((p) => p.id === "hf_space" && p.configured);
   const hasEl = providers.some((p) => p.id === "elevenlabs" && p.configured);
+  const estSec = Math.max(1, Math.round(text.length / 13.5));
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">TTS Studio</h2>
-          <p className="text-sm text-zinc-400 mt-0.5">
-            Lotin/Kirill, sonlar, sanalar va murakkab gaplarni tiniq o‘zbekcha ovozga aylantiring
-          </p>
+    <div className="flex flex-col min-h-screen lg:h-screen">
+      {/* Studio Top Bar */}
+      <header className="h-14 shrink-0 px-5 sm:px-6 border-b border-white/[0.06] flex items-center justify-between gap-4 bg-[#0B0B0C]">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[15px] font-semibold tracking-[-0.02em] text-white truncate">
+            Speech Studio
+          </h1>
+          <span className="hidden sm:inline text-zinc-700">/</span>
+          <span className="hidden sm:inline text-[12px] text-zinc-500 truncate">
+            {selectedVoice ? selectedVoice.name : "Navoiy TTS"}
+          </span>
         </div>
-        <button
-          onClick={() => setText(COMPLEX_SAMPLE)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 transition cursor-pointer"
-        >
-          <Wand2 className="h-3.5 w-3.5 text-teal-400" />
-          Murakkab gap namunasi
-        </button>
-      </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Left: Editor */}
-        <div className="xl:col-span-8 space-y-4">
-          <div className="rounded-2xl border border-white/10 bg-[#10141d]/90 backdrop-blur-xl p-4 sm:p-5 space-y-3.5">
-            {/* Helper toolbar */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                onClick={() => insertAtEnd("o‘")}
-                className="px-2.5 py-1 rounded-lg bg-white/6 hover:bg-white/12 text-xs font-mono text-zinc-200 cursor-pointer"
-              >
-                o‘
-              </button>
-              <button
-                onClick={() => insertAtEnd("g‘")}
-                className="px-2.5 py-1 rounded-lg bg-white/6 hover:bg-white/12 text-xs font-mono text-zinc-200 cursor-pointer"
-              >
-                g‘
-              </button>
-              <button
-                onClick={() => insertAtEnd("’")}
-                className="px-2.5 py-1 rounded-lg bg-white/6 hover:bg-white/12 text-xs font-mono text-zinc-200 cursor-pointer"
-              >
-                ’
-              </button>
-              <span className="h-4 w-px bg-white/10 mx-1" />
-              <button
-                onClick={() => setText((t) => quickCyrToLat(t))}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/12 hover:bg-teal-500/20 text-xs text-teal-300 cursor-pointer"
-              >
-                <Languages className="h-3.5 w-3.5" />
-                Kirill → Lotin
-              </button>
-              <button
-                onClick={handlePreview}
-                disabled={previewLoading}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/12 hover:bg-violet-500/20 text-xs text-violet-300 cursor-pointer ml-auto"
-              >
-                {previewLoading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-                Qanday o‘qiydi?
-              </button>
-            </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setText(COMPLEX_SAMPLE)}
+            className="px-2.5 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[12px] text-zinc-300 transition cursor-pointer"
+          >
+            Namuna matn
+          </button>
+        </div>
+      </header>
 
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+        {/* Left: Open Script Canvas */}
+        <section className="flex-1 min-w-0 flex flex-col">
+          {/* Script Toolbar */}
+          <div className="px-5 sm:px-6 py-2.5 border-b border-white/[0.05] flex flex-wrap items-center gap-1.5">
+            {["o‘", "g‘", "’"].map((ch) => (
+              <button
+                key={ch}
+                onClick={() => insertAtEnd(ch)}
+                className="px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] font-mono text-zinc-300 transition cursor-pointer"
+              >
+                {ch}
+              </button>
+            ))}
+
+            <span className="h-4 w-px bg-white/[0.08] mx-1.5" />
+
+            <button
+              onClick={() => setText((t) => quickCyrToLat(t))}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] text-zinc-300 transition cursor-pointer"
+            >
+              <Languages className="h-3.5 w-3.5 text-zinc-400" />
+              Kirill → Lotin
+            </button>
+
+            <button
+              onClick={handlePreview}
+              disabled={previewLoading}
+              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] text-[12px] text-zinc-300 transition cursor-pointer disabled:opacity-50"
+            >
+              {previewLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+              Talaffuz ko‘rish
+            </button>
+          </div>
+
+          {/* Editor Area */}
+          <div className="flex-1 min-h-[260px] px-5 sm:px-8 py-6 flex flex-col overflow-y-auto">
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
-              rows={9}
-              placeholder="O‘zbekcha (lotin yoki kirill) matn kiriting..."
-              className="w-full resize-y rounded-xl border border-white/8 bg-[#090c13] p-4 text-sm sm:text-[15px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500/60"
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleGenerate();
+                }
+              }}
+              placeholder="O‘zbekcha matn kiriting yoki bu yerga joylang..."
+              className="w-full flex-1 min-h-[220px] resize-none bg-transparent text-[16px] sm:text-[17px] leading-[1.75] text-[#F4F4F5] placeholder:text-zinc-600 focus:outline-none tracking-[-0.005em]"
             />
 
-            {/* Audio tags */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-zinc-500 mr-1">Hissiyot / Pauza:</span>
-              {audioTags.map((t) => (
-                <button
-                  key={t.tag}
-                  onClick={() => insertAtEnd(t.tag)}
-                  className="px-2 py-1 rounded-lg border border-white/8 bg-white/4 hover:bg-violet-500/15 hover:border-violet-500/30 text-[11px] text-zinc-300 hover:text-violet-200 transition cursor-pointer"
-                >
-                  {t.labelUz}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/6">
-              <div className="text-xs font-mono text-zinc-400">
-                {text.length} belgi • ~{Math.max(1, Math.round(text.length / 13.5))}s taxminan
+            {/* Normalization Drawer */}
+            {preview && (
+              <div className="mt-4 rounded-lg border border-white/[0.08] bg-[#111113] p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-[0.06em] text-zinc-400">
+                    O‘qilish matni · {preview.chunks.length} bo‘lak · ~{preview.estimatedDurationSec}s
+                  </span>
+                  <button
+                    onClick={() => setPreview(null)}
+                    className="p-1 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                    aria-label="Yopish"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-[12px] leading-relaxed text-zinc-300 font-mono whitespace-pre-wrap">
+                  {preview.normalizedText}
+                </p>
               </div>
-
-              <button
-                onClick={handleGenerate}
-                disabled={loading || !text.trim()}
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-teal-500 hover:from-violet-500 hover:to-teal-400 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 disabled:opacity-50 transition cursor-pointer"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Tayyorlanmoqda...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4" />
-                    Ovoz yaratish
-                  </>
-                )}
-              </button>
-            </div>
+            )}
 
             {error && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+              <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
                 {error}
               </div>
             )}
           </div>
 
-          {/* Normalization Preview */}
-          {preview && (
-            <div className="rounded-2xl border border-violet-500/20 bg-violet-500/5 p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-violet-300">
-                  AI aynan shunday o‘qiydi ({preview.chunks.length} bo‘lak • ~{preview.estimatedDurationSec}s)
-                </span>
-                <button
-                  onClick={() => setPreview(null)}
-                  className="text-xs text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  Yopish
-                </button>
-              </div>
-              <p className="text-xs leading-relaxed text-zinc-200 font-mono whitespace-pre-wrap">
-                {preview.normalizedText}
-              </p>
-            </div>
-          )}
+          {/* Expression Tags Strip */}
+          <div className="px-5 sm:px-6 py-2.5 border-t border-white/[0.05] flex items-center gap-1.5 overflow-x-auto">
+            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-zinc-600 mr-1 shrink-0">
+              Teglar
+            </span>
+            {audioTags.map((t) => (
+              <button
+                key={t.tag}
+                onClick={() => insertAtEnd(t.tag)}
+                className="px-2 py-1 rounded border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/[0.18] text-[11px] text-zinc-400 hover:text-zinc-100 whitespace-nowrap transition cursor-pointer shrink-0"
+              >
+                {t.labelUz}
+              </button>
+            ))}
+          </div>
 
-          {/* Player */}
+          {/* Action Footer */}
+          <div className="px-5 sm:px-6 py-3.5 border-t border-white/[0.06] bg-[#0C0C0E] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-500">
+              <span>{text.length} belgi</span>
+              <span className="text-zinc-700">·</span>
+              <span>~{estSec}s</span>
+              <span className="hidden sm:inline text-zinc-700">·</span>
+              <span className="hidden sm:inline text-zinc-600">Ctrl + Enter</span>
+            </div>
+
+            <button
+              onClick={handleGenerate}
+              disabled={loading || !text.trim()}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[13px] font-semibold disabled:opacity-40 transition cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Sintez qilinmoqda...
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Ovoz yaratish
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Real Waveform Transport Dock */}
           <AudioPlayer item={latestAudio} />
-        </div>
+        </section>
 
-        {/* Right: Controls */}
-        <div className="xl:col-span-4 space-y-4">
-          <div className="rounded-2xl border border-white/10 bg-[#10141d]/90 p-4 space-y-4">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Ovoz tanlash
-                </label>
-                <div className="flex gap-1 bg-white/5 p-0.5 rounded-lg text-[10px]">
-                  {(
-                    [
-                      ["all", "Hammasi"],
-                      ["female", "Qiz"],
-                      ["male", "Erkak"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      onClick={() => setGenderFilter(val)}
-                      className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
-                        genderFilter === val
-                          ? "bg-violet-500/30 text-white"
-                          : "text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+        {/* Right: Studio Inspector Rail */}
+        <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.07] bg-[#0E0E10] overflow-y-auto divide-y divide-white/[0.06]">
+          {/* Section: Voice */}
+          <div className="p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.08em] text-zinc-500">
+                <span>Ovoz</span>
               </div>
-
-              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                {filteredVoices.map((v) => {
-                  const active = selectedVoice?.id === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      onClick={() => setVoiceId(v.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
-                        active
-                          ? "border-violet-500/60 bg-violet-500/15"
-                          : "border-white/6 bg-white/3 hover:bg-white/6"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">{v.name}</div>
-                        <div className="text-[11px] text-zinc-400 truncate">
-                          {v.gender === "female" ? "Qiz bola" : "Erkak"} • {v.styleLabelUz}
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                        {v.provider === "hf_space" ? "GPU" : "EL"}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="flex bg-[#161618] p-0.5 rounded-md border border-white/[0.06] text-[10px]">
+                {(
+                  [
+                    ["all", "Barchasi"],
+                    ["female", "Ayol"],
+                    ["male", "Erkak"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    onClick={() => setGenderFilter(val)}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition ${
+                      genderFilter === val
+                        ? "bg-white/[0.12] text-white"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              {filteredVoices.map((v) => {
+                const active = selectedVoice?.id === v.id;
+                const isFemale = v.gender === "female";
+                return (
+                  <button
+                    key={v.id}
+                    onClick={() => setVoiceId(v.id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
+                      active
+                        ? "border-white/[0.18] bg-[#18181B]"
+                        : "border-transparent hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <div className="relative h-7 w-7 shrink-0 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[10px] text-zinc-200">
+                      {v.name.slice(0, 2).toUpperCase()}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[#0E0E10] ${
+                          isFemale ? "bg-[#D99B8A]" : "bg-[#7FA1BD]"
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-medium text-white truncate">
+                        {v.name}
+                      </div>
+                      <div className="text-[10.5px] text-zinc-500 truncate">
+                        {v.styleLabelUz}
+                      </div>
+                    </div>
+                    {active && <Check className="h-3.5 w-3.5 text-[#E85D2F] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Section: Delivery */}
+          <div className="p-5 space-y-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.08em] text-zinc-500">
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Ijro sozlamalari</span>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1.5">Hissiyot</label>
+              <select
+                value={emotion}
+                onChange={(e) => setEmotion(e.target.value)}
+                className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-2 text-[12.5px] text-white focus:outline-none focus:border-white/25"
+              >
+                <option value="warm">Iliq / Mehribon</option>
+                <option value="happy">Xursand</option>
+                <option value="calm">Sokin</option>
+                <option value="serious">Jiddiy</option>
+                <option value="sad">Xafa</option>
+                <option value="neutral">Neytral</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-zinc-400">Tezlik</span>
+                <span className="font-mono tabular-nums text-zinc-200">{speed.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.75}
+                max={1.25}
+                step={0.05}
+                value={speed}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+                className="studio-fader"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-zinc-400">Pauza uzunligi</span>
+                <span className="font-mono tabular-nums text-zinc-200">{pauseScale.toFixed(1)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.8}
+                step={0.1}
+                value={pauseScale}
+                onChange={(e) => setPauseScale(Number(e.target.value))}
+                className="studio-fader"
+              />
+            </div>
+          </div>
+
+          {/* Section: Output */}
+          <div className="p-5 space-y-4">
+            <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-zinc-500">
+              Chiqish
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1.5">Format</label>
+              <div className="grid grid-cols-3 gap-1 bg-[#161618] p-1 rounded-lg border border-white/[0.06]">
+                {(["mp3", "ogg", "wav"] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    onClick={() => setFormat(fmt)}
+                    className={`py-1.5 rounded text-[11px] font-mono uppercase transition cursor-pointer ${
+                      format === fmt
+                        ? "bg-white/[0.12] text-white font-medium"
+                        : "text-zinc-500 hover:text-zinc-300"
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Dvigatel</label>
+                <label className="block text-[11px] text-zinc-400 mb-1.5">Dvigatel</label>
                 <select
                   value={provider}
                   onChange={(e) => setProvider(e.target.value as ProviderId)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-2 text-[12px] text-white focus:outline-none"
                 >
-                  <option value="auto">Avto (Tavsiya)</option>
-                  <option value="hf_space">Navoiy TTS GPU {hasHf ? "✓" : "(ulanmagan)"}</option>
-                  <option value="elevenlabs">ElevenLabs {hasEl ? "✓" : "(kalitsiz)"}</option>
+                  <option value="auto">Avto</option>
+                  <option value="hf_space">GPU {hasHf ? "●" : "○"}</option>
+                  <option value="elevenlabs">11Labs {hasEl ? "●" : "○"}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Format</label>
-                <select
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value as AudioFormat)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="mp3">MP3 (192kbps)</option>
-                  <option value="ogg">OGG (Telegram)</option>
-                  <option value="wav">WAV (Studio)</option>
-                </select>
-              </div>
-            </div>
-
-            {(provider === "elevenlabs" || selectedVoice?.provider === "elevenlabs") && (
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">ElevenLabs modeli (faqat o‘zbekcha)</label>
-                <select
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="eleven_v4">eleven_v4 (eng tiniq)</option>
-                  <option value="eleven_v4_turbo">eleven_v4_turbo (tez)</option>
-                  <option value="eleven_v3">eleven_v3</option>
-                  <option value="eleven_flash_v2_5">eleven_flash_v2_5</option>
-                </select>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Hissiyot (HF/EL)</label>
-                <select
-                  value={emotion}
-                  onChange={(e) => setEmotion(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="warm">Iliq / Mehribon</option>
-                  <option value="happy">Xursand</option>
-                  <option value="calm">Sokin</option>
-                  <option value="serious">Jiddiy</option>
-                  <option value="sad">Xafa</option>
-                  <option value="neutral">Oddiy</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Yozuv</label>
+                <label className="block text-[11px] text-zinc-400 mb-1.5">Yozuv</label>
                 <select
                   value={scriptMode}
                   onChange={(e) => setScriptMode(e.target.value as "auto" | "latin" | "cyrillic")}
-                  className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-2 text-[12px] text-white focus:outline-none"
                 >
-                  <option value="auto">Avto (Lotin)</option>
+                  <option value="auto">Avto</option>
                   <option value="latin">Lotin</option>
                   <option value="cyrillic">Kirill</option>
                 </select>
               </div>
             </div>
 
-            <div className="space-y-3 pt-1">
+            {(provider === "elevenlabs" || selectedVoice?.provider === "elevenlabs") && (
               <div>
-                <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
-                  <span>Tezlik</span>
-                  <span className="font-mono text-zinc-200">{speed.toFixed(2)}×</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.75}
-                  max={1.25}
-                  step={0.05}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full"
-                />
+                <label className="block text-[11px] text-zinc-400 mb-1.5">ElevenLabs modeli</label>
+                <select
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-2 text-[12px] text-white focus:outline-none"
+                >
+                  <option value="eleven_v4">eleven_v4</option>
+                  <option value="eleven_v4_turbo">eleven_v4_turbo</option>
+                  <option value="eleven_v3">eleven_v3</option>
+                  <option value="eleven_flash_v2_5">eleven_flash_v2_5</option>
+                </select>
               </div>
+            )}
 
-              <div>
-                <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
-                  <span>Pauza uzunligi</span>
-                  <span className="font-mono text-zinc-200">{pauseScale.toFixed(1)}×</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={1.8}
-                  step={0.1}
-                  value={pauseScale}
-                  onChange={(e) => setPauseScale(Number(e.target.value))}
-                  className="w-full"
+            <button
+              type="button"
+              onClick={() => setNormalizeText((v) => !v)}
+              className="w-full flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06] text-left cursor-pointer"
+            >
+              <span className="text-[12px] text-zinc-300 leading-snug pr-2">
+                Son, sana va qisqartmalarni so‘z bilan o‘qish
+              </span>
+              <span
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  normalizeText ? "bg-[#F4F4F5]" : "bg-zinc-800"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
+                    normalizeText
+                      ? "translate-x-4 bg-[#09090B]"
+                      : "translate-x-0.5 bg-zinc-400"
+                  }`}
                 />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2.5 pt-2 border-t border-white/6 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={normalizeText}
-                onChange={(e) => setNormalizeText(e.target.checked)}
-                className="rounded accent-violet-500"
-              />
-              <span>Son, sana, valyuta va qisqartmalarni so‘z bilan o‘qish</span>
-            </label>
+              </span>
+            </button>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );
