@@ -61,6 +61,73 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     });
   });
 
+  // === Public Privacy Policy & Terms (Google OAuth Branding / Publish uchun) ===
+  const legalPage = (title: string, bodyHtml: string) => `<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${title} — OvozLab</title>
+<style>
+  body { margin:0; font-family:Inter,system-ui,sans-serif; background:#090b10; color:#e5e7eb; line-height:1.65; }
+  main { max-width:760px; margin:0 auto; padding:48px 20px 64px; }
+  a { color:#a78bfa; text-decoration:none; }
+  h1 { color:#fff; font-size:28px; margin-bottom:8px; }
+  h2 { color:#f3f4f6; font-size:18px; margin-top:28px; }
+  p, li { color:#9ca3af; font-size:15px; }
+  .badge { display:inline-block; background:rgba(124,92,255,.18); color:#c4b5fd; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; margin-bottom:14px; }
+  .card { background:#11141c; border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:24px; margin-top:20px; }
+</style>
+</head>
+<body>
+  <main>
+    <div class="badge">OvozLab</div>
+    <h1>${title}</h1>
+    <p><a href="/">← OvozLab Studio’ga qaytish</a></p>
+    <div class="card">${bodyHtml}</div>
+    <p style="margin-top:24px;font-size:12px;color:#6b7280;">So‘nggi yangilanish: 2026-yil 29-dekabr • OvozLab (https://ovozlab.onrender.com)</p>
+  </main>
+</body>
+</html>`;
+
+  app.get("/privacy", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(
+      legalPage(
+        "Maxfiylik siyosati (Privacy Policy)",
+        `<h2>1. Qanday ma’lumotlar olinadi</h2>
+         <p>OvozLab Google orqali kirishda faqat asosiy profil ma’lumotlarini oladi: <strong>ism, email manzil va profil rasmi</strong> (<code>openid email profile</code>). Biz Google akkauntingizning paroli, xatlari yoki fayllariga kirmaymiz.</p>
+         <h2>2. Ma’lumotlardan foydalanish</h2>
+         <ul>
+           <li>Shaxsiy kabinetingizni yaratish va siz yaratgan audio, lug‘at hamda API kalitlarni boshqa foydalanuvchilardan ajratib saqlash uchun.</li>
+           <li>ChatGPT / MCP orqali o‘zingizning OvozLab akkauntingizga xavfsiz ulanish uchun (OAuth 2.1).</li>
+         </ul>
+         <h2>3. Ma’lumotlarni saqlash va o‘chirish</h2>
+         <p>Ma’lumotlar PostgreSQL bazasida xavfsiz saqlanadi va uchinchi shaxslarga sotilmaydi. O‘zingiz yaratgan audio va API kalitlarni istalgan vaqtda ilova ichidan o‘chirishingiz mumkin.</p>
+         <h2>4. Voice synthesis (matndan ovoz)</h2>
+         <p>Siz kiritgan matn ovozga aylantirish uchun tanlangan TTS dvigateliga (masalan, Hugging Face Space, Edge-TTS yoki ElevenLabs) yuboriladi. Ovoz klonlash faqat ovoz egasining aniq roziligi bilan ruxsat etiladi.</p>`
+      )
+    );
+  });
+
+  app.get("/terms", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(
+      legalPage(
+        "Foydalanish shartlari (Terms of Service)",
+        `<h2>1. Xizmatdan foydalanish</h2>
+         <p>OvozLab — o‘zbek tilida matnni nutqqa aylantirish (TTS) va MCP orqali AI yordamchilarga ulash platformasi. Xizmat “boricha” (as is) taqdim etiladi.</p>
+         <h2>2. Taqiqlangan harakatlar</h2>
+         <ul>
+           <li>Boshqa shaxsning roziligisiz uning ovozini klonlash, aldash, firibgarlik yoki zararli maqsadlarda foydalanish taqiqlanadi.</li>
+           <li>Server yoki tashqi TTS xizmatlariga haddan tashqari yuklama berish (spam/abuse) taqiqlanadi.</li>
+         </ul>
+         <h2>3. Javobgarlik</h2>
+         <p>Foydalanuvchi o‘zi kiritgan matn, yuklagan ovoz namunasi va yaratilgan audio kontentning qonuniyligi uchun to‘liq javobgardir.</p>`
+      )
+    );
+  });
+
   // === OpenAPI 3.1 ===
   app.get("/openapi.json", (req: Request, res: Response) => {
     res.json(buildOpenApiSpec(getBaseUrl(req)));
