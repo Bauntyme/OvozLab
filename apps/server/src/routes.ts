@@ -105,7 +105,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
          <h2>3. Ma’lumotlarni saqlash va o‘chirish</h2>
          <p>Ma’lumotlar PostgreSQL bazasida xavfsiz saqlanadi va uchinchi shaxslarga sotilmaydi. O‘zingiz yaratgan audio va API kalitlarni istalgan vaqtda ilova ichidan o‘chirishingiz mumkin.</p>
          <h2>4. Voice synthesis (matndan ovoz)</h2>
-         <p>Siz kiritgan matn ovozga aylantirish uchun tanlangan TTS dvigateliga (masalan, Hugging Face Space, Edge-TTS yoki ElevenLabs) yuboriladi. Ovoz klonlash faqat ovoz egasining aniq roziligi bilan ruxsat etiladi.</p>`
+         <p>Siz kiritgan matn ovozga aylantirish uchun tanlangan TTS dvigateliga (masalan, Navoiy TTS GPU yoki ElevenLabs) yuboriladi. Ovoz klonlash faqat ovoz egasining aniq roziligi bilan ruxsat etiladi.</p>`
       )
     );
   });
@@ -321,11 +321,13 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.post("/api/v1/tts", authMw, async (req: Request, res: Response) => {
-    const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
     const schema = z.object({
       text: z.string().min(1).max(60000),
-      voiceId: z.string().optional().default(preferHf ? "hf-nilufar" : "uz-madina"),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(preferHf ? "hf_space" : "auto"),
+      voiceId: z.string().optional().default("hf-nilufar"),
+      provider: z
+        .enum(["auto", "hf_space", "elevenlabs"])
+        .optional()
+        .default("hf_space"),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -367,7 +369,6 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   });
 
   app.post("/api/v1/dialogue", authMw, async (req: Request, res: Response) => {
-    const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
     const schema = z.object({
       lines: z
         .array(
@@ -383,7 +384,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         )
         .min(1)
         .max(50),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(preferHf ? "hf_space" : "auto"),
+      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
       model: z.string().optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),

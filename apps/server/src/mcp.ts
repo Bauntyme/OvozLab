@@ -47,11 +47,7 @@ export async function getAllVoices(
     }
   }
 
-  const builtin = appConfig.provider.enableEdgeTts
-    ? BUILTIN_VOICES
-    : BUILTIN_VOICES.filter((v) => v.provider !== "edge_tts");
-
-  return [...customVoices, ...builtin, ...elevenVoices];
+  return [...customVoices, ...BUILTIN_VOICES, ...elevenVoices];
 }
 
 export function buildAudioPublicUrl(baseUrl: string, record: GenerationRecord): string {
@@ -69,7 +65,7 @@ export async function runAndPersistSynthesis(params: {
   actor: string;
   text: string;
   voiceId: string;
-  provider?: "auto" | "hf_space" | "edge_tts" | "elevenlabs";
+  provider?: "auto" | "hf_space" | "elevenlabs";
   model?: string;
   emotion?:
     | "neutral"
@@ -185,25 +181,17 @@ export function createOvozLabMcpServer(
     version: "1.0.0",
   });
 
-  const preferHf = Boolean(appConfig.provider.hfSpaceUrl?.trim());
-  const defaultVoiceId = preferHf ? "hf-nilufar" : "uz-madina";
-  const defaultProvider = preferHf ? ("hf_space" as const) : ("auto" as const);
-
   server.tool(
     "list_voices",
-    "OvozLab'dagi barcha o'zbekcha ovozlarni ro'yxatini qaytaradi (qiz bola/ayol va o'g'il bola/erkak). Asosiy sifatli GPU ovozlar: hf-nilufar, hf-sevara (qiz bola), hf-davron, hf-umid (erkak).",
+    "OvozLab'dagi barcha o'zbekcha Navoiy TTS GPU ovozlarini qaytaradi: qiz bola hf-nilufar, hf-sevara; erkak hf-davron, hf-umid (va klonlangan ovozlar).",
     {
       gender: z.enum(["female", "male"]).optional().describe("female = qiz bola/ayol, male = o'g'il bola/erkak"),
-      provider: z.enum(["hf_space", "edge_tts", "elevenlabs"]).optional(),
+      provider: z.enum(["hf_space", "elevenlabs"]).optional(),
     },
     async ({ gender, provider }) => {
       let voices = await getAllVoices(store, baseUrl, userId);
       if (gender) voices = voices.filter((v) => v.gender === gender);
-      if (provider) {
-        voices = voices.filter((v) => v.provider === provider);
-      } else if (preferHf && (appConfig.provider.defaultProvider === "hf_space" || !appConfig.provider.enableEdgeTts)) {
-        voices = voices.filter((v) => v.provider !== "edge_tts");
-      }
+      if (provider) voices = voices.filter((v) => v.provider === provider);
       return {
         content: [
           {
@@ -254,11 +242,11 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "O'zbekcha matnni tiniq audio faylga aylantiradi va HTTPS havola qaytaradi. Doim Navoiy TTS GPU (provider='hf_space') ovozlarini ishlating: qiz bola hf-nilufar / hf-sevara; erkak hf-davron / hf-umid. edge_tts (uz-*) ni faqat foydalanuvchi alohida so'rasa tanlang.",
+    "O'zbekcha matnni Navoiy TTS GPU orqali tiniq audio faylga aylantiradi va HTTPS havola qaytaradi. Qiz bola ovozlari: hf-nilufar (iliq), hf-sevara (quvnoq). Erkak ovozlari: hf-davron (tabiiy), hf-umid (sokin hikoyachi).",
     {
       text: z.string().min(1).max(50000),
-      voiceId: z.string().optional().default(defaultVoiceId),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(defaultProvider),
+      voiceId: z.string().optional().default("hf-nilufar"),
+      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
       model: z.string().optional(),
       emotion: z
         .enum(["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised", "laughs", "angry"])
@@ -322,7 +310,7 @@ export function createOvozLabMcpServer(
         )
         .min(1)
         .max(40),
-      provider: z.enum(["auto", "hf_space", "edge_tts", "elevenlabs"]).optional().default(defaultProvider),
+      provider: z.enum(["auto", "hf_space", "elevenlabs"]).optional().default("hf_space"),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
     },
@@ -494,7 +482,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "provider_health",
-    "Ulangan TTS provayderlar (Hugging Face ZeroGPU, Edge-TTS, ElevenLabs) holatini ko'rsatadi.",
+    "Ulangan TTS provayderlar (Navoiy TTS GPU, ElevenLabs) holatini ko'rsatadi.",
     {},
     async () => {
       return {

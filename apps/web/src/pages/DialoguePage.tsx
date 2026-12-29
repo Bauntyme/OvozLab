@@ -18,20 +18,20 @@ interface DialoguePageProps {
 }
 
 export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
-  const defaultFemale = voices.find((v) => v.gender === "female")?.id || "uz-madina";
-  const defaultMale = voices.find((v) => v.gender === "male")?.id || "uz-sardor";
+  const defaultFemale = voices.find((v) => v.gender === "female")?.id || "hf-nilufar";
+  const defaultMale = voices.find((v) => v.gender === "male")?.id || "hf-davron";
 
   const [lines, setLines] = useState<Line[]>([
     {
       id: "1",
-      speaker: "Madina",
+      speaker: "Nilufar",
       voiceId: defaultFemale,
       text: "Assalomu alaykum! Bugun OvozLab haqida gaplashamizmi?",
       pauseAfterMs: 450,
     },
     {
       id: "2",
-      speaker: "Sardor",
+      speaker: "Davron",
       voiceId: defaultMale,
       text: "Albatta! Endi o‘zbek tilida qiz bola va erkak ovozlari bilan bemalol podkast qilsa bo‘ladi.",
       pauseAfterMs: 450,
@@ -48,7 +48,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       ...prev,
       {
         id: String(Date.now()),
-        speaker: lines.length % 2 === 0 ? "Madina" : "Sardor",
+        speaker: lines.length % 2 === 0 ? "Nilufar" : "Davron",
         voiceId: nextVoice,
         text: "",
         pauseAfterMs: 450,

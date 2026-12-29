@@ -89,7 +89,7 @@ export function VoicesPage({ voices, onRefresh }: VoicesPageProps) {
         <div>
           <h2 className="text-2xl font-bold text-white">Ovozlar kutubxonasi</h2>
           <p className="text-sm text-zinc-400 mt-0.5">
-            Qiz bola (Madina, Malika, Nigora, Nilufar, Sevara) va erkak (Sardor, Bobur, Davron) ovozlari
+            Navoiy TTS GPU: qiz bola (Nilufar, Sevara) va erkak (Davron, Umid) ovozlari hamda klonlash
           </p>
         </div>
 

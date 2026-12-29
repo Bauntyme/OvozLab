@@ -39,7 +39,7 @@ export function StudioPage({
   const [text, setText] = useState(
     "Assalomu alaykum! Men OvozLab — o‘zbek tilida tiniq, ravon va tabiiy gapiruvchi ovoz studiyasiman."
   );
-  const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "uz-madina");
+  const [voiceId, setVoiceId] = useState<string>(voices[0]?.id || "hf-nilufar");
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
   const [provider, setProvider] = useState<ProviderId>("auto");
   const [model, setModel] = useState("eleven_v4");
@@ -298,7 +298,7 @@ export function StudioPage({
                         </div>
                       </div>
                       <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                        {v.provider === "hf_space" ? "HF" : v.provider === "elevenlabs" ? "EL" : "Edge"}
+                        {v.provider === "hf_space" ? "GPU" : "EL"}
                       </span>
                     </button>
                   );
@@ -315,8 +315,7 @@ export function StudioPage({
                   className="w-full rounded-xl border border-white/10 bg-[#0a0d14] px-2.5 py-2 text-xs text-white"
                 >
                   <option value="auto">Avto (Tavsiya)</option>
-                  <option value="hf_space">HF ZeroGPU {hasHf ? "✓" : "(ulanmagan)"}</option>
-                  <option value="edge_tts">Edge-TTS (Bepul)</option>
+                  <option value="hf_space">Navoiy TTS GPU {hasHf ? "✓" : "(ulanmagan)"}</option>
                   <option value="elevenlabs">ElevenLabs {hasEl ? "✓" : "(kalitsiz)"}</option>
                 </select>
               </div>

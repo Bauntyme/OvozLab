@@ -9,10 +9,10 @@ dotenv.config({ path: resolve(process.cwd(), ".env") });
 const isProd = process.env.NODE_ENV === "production";
 
 function parseProviderId(raw?: string): ProviderId {
-  if (raw === "hf_space" || raw === "edge_tts" || raw === "elevenlabs" || raw === "auto") {
+  if (raw === "hf_space" || raw === "elevenlabs" || raw === "auto") {
     return raw;
   }
-  return "auto";
+  return "hf_space";
 }
 
 const sessionSecret =
@@ -50,8 +50,6 @@ export const appConfig = {
   },
   provider: {
     defaultProvider: parseProviderId(process.env.DEFAULT_PROVIDER),
-    enableEdgeTts: process.env.ENABLE_EDGE_TTS !== "false",
-    edgeTtsPython: process.env.EDGE_TTS_PYTHON?.trim() || "python3",
     hfSpaceUrl: process.env.HF_SPACE_URL?.trim() || undefined,
     hfToken: process.env.HF_TOKEN?.trim() || undefined,
     hfSpaceApiSecret: process.env.HF_SPACE_API_SECRET?.trim() || undefined,

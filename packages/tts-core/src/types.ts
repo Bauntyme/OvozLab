@@ -1,7 +1,7 @@
 import type { EmotionKey, PronunciationRule } from "@ovozlab/uzbek-nlp";
 
-export type ProviderId = "auto" | "hf_space" | "edge_tts" | "elevenlabs";
-export type ResolvedProviderId = "hf_space" | "edge_tts" | "elevenlabs";
+export type ProviderId = "auto" | "hf_space" | "elevenlabs";
+export type ResolvedProviderId = "hf_space" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 
@@ -18,9 +18,6 @@ export interface VoiceInfo {
   supportsEmotions: boolean;
   isCloned: boolean;
   previewUrl?: string;
-  /** Edge-TTS ovoz rangini sozlash uchun */
-  edgeRateOffset?: number;
-  edgePitchHz?: number;
   /** Klonlangan ovoz uchun reference audio yo'li/URL */
   referenceAudioUrl?: string;
 }
@@ -81,8 +78,6 @@ export interface SynthesizeDialogueRequest {
 
 export interface ProviderConfig {
   defaultProvider: ProviderId;
-  enableEdgeTts: boolean;
-  edgeTtsPython: string;
   hfSpaceUrl?: string;
   hfToken?: string;
   hfSpaceApiSecret?: string;

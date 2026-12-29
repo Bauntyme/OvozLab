@@ -1,5 +1,5 @@
-export type ProviderId = "auto" | "hf_space" | "edge_tts" | "elevenlabs";
-export type ResolvedProviderId = "hf_space" | "edge_tts" | "elevenlabs";
+export type ProviderId = "auto" | "hf_space" | "elevenlabs";
+export type ResolvedProviderId = "hf_space" | "elevenlabs";
 export type AudioFormat = "mp3" | "wav" | "ogg";
 export type VoiceGender = "female" | "male";
 

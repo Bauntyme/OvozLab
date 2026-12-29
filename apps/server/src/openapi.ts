@@ -69,8 +69,8 @@ export function buildOpenApiSpec(baseUrl: string) {
                   required: ["text"],
                   properties: {
                     text: { type: "string", description: "O'zbekcha (lotin yoki kirill) matn. [xursand], [pichirlab], [pauza: 0.8s] teglar qo'llab-quvvatlanadi." },
-                    voiceId: { type: "string", default: "hf-nilufar", description: "Navoiy TTS GPU ovozlari (tavsiya etiladi): hf-nilufar (qiz bola), hf-sevara (yosh qiz), hf-davron (erkak), hf-umid (hikoyachi)." },
-                    provider: { type: "string", enum: ["auto", "hf_space", "edge_tts", "elevenlabs"], default: "hf_space", description: "Doim hf_space ishlating (Navoiy TTS GPU)." },
+                    voiceId: { type: "string", default: "hf-nilufar", description: "Navoiy TTS GPU ovozlari: hf-nilufar (qiz bola), hf-sevara (yosh qiz), hf-davron (erkak), hf-umid (hikoyachi)." },
+                    provider: { type: "string", enum: ["auto", "hf_space", "elevenlabs"], default: "hf_space", description: "Navoiy TTS GPU (hf_space)." },
                     model: { type: "string", description: "ElevenLabs uchun: eleven_v4, eleven_v4_turbo, eleven_v3, eleven_flash_v2_5" },
                     emotion: { type: "string", enum: ["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised"] },
                     speed: { type: "number", minimum: 0.7, maximum: 1.3, default: 1.0 },

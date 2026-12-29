@@ -1,7 +1,7 @@
 import type { VoiceGender, VoiceInfo } from "./types.js";
 
 export const BUILTIN_VOICES: VoiceInfo[] = [
-  // === Navoiy TTS GPU (Colab T4 / Lightning / HF Space — asosiy, eng tabiiy ovozlar) ===
+  // === Navoiy TTS GPU (Colab T4 / Lightning / HF Space) ===
   {
     id: "hf-nilufar",
     provider: "hf_space",
@@ -54,91 +54,34 @@ export const BUILTIN_VOICES: VoiceInfo[] = [
     supportsEmotions: true,
     isCloned: false,
   },
-
-  // === Edge-TTS (bepul zaxira, faqat ENABLE_EDGE_TTS=true bo'lganda) ===
-  {
-    id: "uz-madina",
-    provider: "edge_tts",
-    providerVoiceId: "uz-UZ-MadinaNeural",
-    name: "Madina",
-    gender: "female",
-    ageLabelUz: "Yosh ayol / Qiz bola",
-    styleLabelUz: "Tiniq standart",
-    descriptionUz: "O\u2018zbek tilida eng tiniq va tabiiy qiz bola/ayol ovozi. Maqola, yangilik va kundalik matnlar uchun.",
-    languages: ["uz"],
-    supportsEmotions: false,
-    isCloned: false,
-    edgeRateOffset: 0,
-    edgePitchHz: 0,
-  },
-  {
-    id: "uz-malika",
-    provider: "edge_tts",
-    providerVoiceId: "uz-UZ-MadinaNeural",
-    name: "Malika",
-    gender: "female",
-    ageLabelUz: "Qiz bola (yorqin)",
-    styleLabelUz: "Jonli & yengil",
-    descriptionUz: "Yorqinroq va quvnoqroq qiz bola ovozi. Reels, TikTok, darslik va qisqa videolar uchun juda mos.",
-    languages: ["uz"],
-    supportsEmotions: false,
-    isCloned: false,
-    edgeRateOffset: 3,
-    edgePitchHz: 0, // Pitch-shift robotik metallik tovush beradi — 0Hz eng tabiiy!
-  },
-  {
-    id: "uz-nigora",
-    provider: "edge_tts",
-    providerVoiceId: "uz-UZ-MadinaNeural",
-    name: "Nigora",
-    gender: "female",
-    ageLabelUz: "Diktor ayol",
-    styleLabelUz: "Sokin & vazmin",
-    descriptionUz: "Sokin va mayin ovoz. Audiokitob, hikoya va tungi podkastlar uchun.",
-    languages: ["uz"],
-    supportsEmotions: false,
-    isCloned: false,
-    edgeRateOffset: -4,
-    edgePitchHz: 0, // Pitch-shift robotik metallik tovush beradi — 0Hz eng tabiiy!
-  },
-  {
-    id: "uz-sardor",
-    provider: "edge_tts",
-    providerVoiceId: "uz-UZ-SardorNeural",
-    name: "Sardor",
-    gender: "male",
-    ageLabelUz: "Yigit / Erkak",
-    styleLabelUz: "Tiniq standart",
-    descriptionUz: "O\u2018zbek tilida ravon va tiniq erkak ovozi. Ta\u2019lim, sharh va umumiy matnlar uchun.",
-    languages: ["uz"],
-    supportsEmotions: false,
-    isCloned: false,
-    edgeRateOffset: 0,
-    edgePitchHz: 0,
-  },
-  {
-    id: "uz-bobur",
-    provider: "edge_tts",
-    providerVoiceId: "uz-UZ-SardorNeural",
-    name: "Bobur",
-    gender: "male",
-    ageLabelUz: "Diktor erkak",
-    styleLabelUz: "Jiddiy & chuqur",
-    descriptionUz: "Bosiq va salmoqli erkak diktor ovozi. Yangiliklar, hujjatli matnlar va audiokitoblar uchun.",
-    languages: ["uz"],
-    supportsEmotions: false,
-    isCloned: false,
-    edgeRateOffset: -3,
-    edgePitchHz: 0, // Pitch-shift robotik metallik tovush beradi — 0Hz eng tabiiy!
-  },
 ];
 
-export function findFallbackEdgeVoice(gender: VoiceGender): VoiceInfo {
-  const id = gender === "female" ? "uz-madina" : "uz-sardor";
-  return BUILTIN_VOICES.find((v) => v.id === id) ?? BUILTIN_VOICES[0];
-}
+// Eski keshlangan ChatGPT/API so'rovlarini avtomatik Navoiy TTS GPU ovozlariga o'giradi
+export const LEGACY_VOICE_MAP: Record<string, string> = {
+  "uz-madina": "hf-nilufar",
+  "uz-malika": "hf-sevara",
+  "uz-nigora": "hf-nilufar",
+  "uz-sardor": "hf-davron",
+  "uz-bobur": "hf-umid",
+  "madina": "hf-nilufar",
+  "malika": "hf-sevara",
+  "nigora": "hf-nilufar",
+  "sardor": "hf-davron",
+  "bobur": "hf-umid",
+};
 
 export function findFallbackHfVoice(gender: VoiceGender): VoiceInfo {
   const id = gender === "female" ? "hf-nilufar" : "hf-davron";
   return BUILTIN_VOICES.find((v) => v.id === id) ?? BUILTIN_VOICES[0];
+}
+
+export function resolveVoiceById(voices: VoiceInfo[], requestedId?: string): VoiceInfo {
+  const normalized = (requestedId || "").trim();
+  const mappedId = LEGACY_VOICE_MAP[normalized.toLowerCase()] || normalized;
+  return (
+    voices.find((v) => v.id === mappedId || v.providerVoiceId === mappedId) ??
+    voices.find((v) => v.id === "hf-nilufar") ??
+    voices[0] ??
+    BUILTIN_VOICES[0]
+  );
 }

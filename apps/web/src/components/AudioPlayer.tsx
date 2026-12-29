@@ -96,7 +96,7 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
             </span>
             {item.fallbackUsed && (
               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
-                Fallback: Edge-TTS
+                Fallback
               </span>
             )}
           </div>
@@ -151,7 +151,7 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
       {item.fallbackUsed && item.fallbackReason && (
         <div className="mt-2.5 flex items-center gap-2 text-[11px] text-amber-200/80 bg-amber-500/10 rounded-lg px-3 py-1.5">
           <Volume2 className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">HF ZeroGPU vaqtincha javob bermadi, Edge-TTS ishlatildi: {item.fallbackReason}</span>
+          <span className="truncate">Zaxira provayder ishlatildi: {item.fallbackReason}</span>
         </div>
       )}
     </div>
