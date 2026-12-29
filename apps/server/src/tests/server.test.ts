@@ -82,8 +82,19 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     const toolsText = JSON.stringify(mcpRes.body) + mcpRes.text;
     expect(toolsText).toContain("synthesize_speech");
     expect(toolsText).toContain("list_voices");
+    expect(toolsText).toContain("list_emotions");
     expect(toolsText).toContain("Aralash (mix) dialog");
     expect(toolsText).not.toContain("Doim Navoiy TTS GPU");
+
+    const emotionsRes = await agent.get("/api/v1/emotions");
+    expect(emotionsRes.status).toBe(200);
+    expect(emotionsRes.body.emotions.length).toBe(31);
+    expect(emotionsRes.body.dramaPresets).toContain("drama");
+
+    const fastStatus = await agent.get("/api/v1/status/fast");
+    expect(fastStatus.status).toBe(200);
+    expect(fastStatus.body.emotionsCount).toBe(31);
+    expect(["local", "remote"]).toContain(fastStatus.body.gapiringMode);
   });
 
   it("completes OAuth 2.1 DCR + PKCE S256 token flow", async () => {

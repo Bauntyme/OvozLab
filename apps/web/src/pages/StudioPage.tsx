@@ -506,6 +506,17 @@ export function StudioPage({
                 onChange={(e) => setEmotion(e.target.value)}
                 className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-2 text-[12.5px] text-white focus:outline-none focus:border-white/25"
               >
+                <optgroup label="Drama & Kino (Kuchli ifoda)">
+                  <option value="drama">Drama / Kino</option>
+                  <option value="suspense">Sirli / Tarang</option>
+                  <option value="heartbroken">Yurakdan ezilib (Tragik)</option>
+                  <option value="heroic">Qahramonona / Epik</option>
+                  <option value="monologue">Monolog / Ichki ovoz</option>
+                  <option value="romantic">Romantik / Mayin</option>
+                  <option value="storyteller">Hikoyachi / Ertak</option>
+                  <option value="fearful">Qo‘rquv / Vahima</option>
+                  <option value="sceptical">Shubhali / Kinoyali</option>
+                </optgroup>
                 <optgroup label="Asosiy ohanglar">
                   <option value="warm">Iliq / Mehribon</option>
                   <option value="happy">Xursand / Quvnoq</option>
@@ -533,11 +544,39 @@ export function StudioPage({
                   <option value="elderly">Keksaroq / Hikmatli</option>
                 </optgroup>
               </select>
+
+              {/* Tezkor Drama preset tugmalari */}
+              <div className="flex flex-wrap gap-1 mt-2">
+                {(
+                  [
+                    ["drama", "Drama"],
+                    ["suspense", "Sirli"],
+                    ["heartbroken", "Tragik"],
+                    ["heroic", "Epik"],
+                    ["storyteller", "Hikoya"],
+                    ["monologue", "Monolog"],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setEmotion(val)}
+                    className={`px-2 py-0.5 rounded border text-[10.5px] font-medium transition cursor-pointer ${
+                      emotion === val
+                        ? "border-[#E85D2F]/60 bg-[#E85D2F]/15 text-[#F5B097]"
+                        : "border-white/[0.07] bg-white/[0.02] text-zinc-400 hover:text-zinc-100 hover:border-white/[0.16]"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
               {catalog === "gapiring_uz" && (
                 <p className="text-[10.5px] text-zinc-500 mt-1.5 leading-snug">
-                  22 ta haqiqiy ohang + <code className="font-mono text-zinc-400">[nafas]</code>,{" "}
+                  31 ta ohang (9 drama) + <code className="font-mono text-zinc-400">[nafas]</code>,{" "}
                   <code className="font-mono text-zinc-400">[kulib]</code>,{" "}
-                  <code className="font-mono text-zinc-400">[xo‘rsinib]</code> teglari ishlaydi.
+                  <code className="font-mono text-zinc-400">[xo‘rsinib]</code>. ChatGPT ham boshqaradi!
                 </p>
               )}
             </div>

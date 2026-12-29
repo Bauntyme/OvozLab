@@ -1,4 +1,4 @@
-import { buildSpeechPlan, type SpeechChunk } from "@ovozlab/uzbek-nlp";
+import { DRAMA_EMOTIONS, buildSpeechPlan, type SpeechChunk } from "@ovozlab/uzbek-nlp";
 import { stitchAndMasterAudio, type AudioSegmentBuffer } from "./audio-pipeline.js";
 import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
@@ -145,7 +145,7 @@ export async function synthesizeSpeech(
         : availableVoices.find((v) => v.provider === "gapiring" && v.gender === voice.gender) ??
           availableVoices.find((v) => v.provider === "gapiring") ??
           voice;
-    const preparedText = translateTagsForGapiring(applyRulesOnly(rawText, req.customRules));
+    const preparedText = translateTagsForGapiring(applyRulesOnly(rawText, req.customRules), req.emotion);
     const cacheKey = computeCacheKey({
       text: preparedText,
       voiceId: gpVoice.id,
@@ -168,10 +168,12 @@ export async function synthesizeSpeech(
       config,
       normalize: req.normalizeText !== false,
     });
+    const masterProfile = req.emotion && DRAMA_EMOTIONS.has(req.emotion) ? "drama" : "standard";
     const mastered = await stitchAndMasterAudio(
       [{ buffer: res.buffer, ext: res.ext, pauseAfterMs: 0 }],
       format,
-      config.ffmpegPath || "ffmpeg"
+      config.ffmpegPath || "ffmpeg",
+      masterProfile
     );
     return {
       audioBuffer: mastered.buffer,
@@ -272,7 +274,12 @@ export async function synthesizeSpeech(
     }
   }
 
-  const mastered = await stitchAndMasterAudio(segments, format, config.ffmpegPath || "ffmpeg");
+  const mastered = await stitchAndMasterAudio(
+    segments,
+    format,
+    config.ffmpegPath || "ffmpeg",
+    req.emotion && DRAMA_EMOTIONS.has(req.emotion) ? "drama" : "standard"
+  );
   return {
     audioBuffer: mastered.buffer,
     format,
@@ -369,7 +376,13 @@ export async function synthesizeDialogue(
     });
   }
 
-  const mastered = await stitchAndMasterAudio(segments, format, config.ffmpegPath || "ffmpeg");
+  const hasDrama = validLines.some((l) => l.emotion && DRAMA_EMOTIONS.has(l.emotion));
+  const mastered = await stitchAndMasterAudio(
+    segments,
+    format,
+    config.ffmpegPath || "ffmpeg",
+    hasDrama ? "drama" : "standard"
+  );
   const normalizedText = normalizedLines.join("\n");
   const combinedModelUsed =
     providersUsed.length > 1 ? `mixed (${providersUsed.join(" + ")})` : lastModel;

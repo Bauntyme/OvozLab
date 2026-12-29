@@ -105,6 +105,10 @@ export interface ProviderConfig {
   gapiringPython?: string;
   gapiringModel?: "edge" | "large" | "nano";
   gapiringScriptPath?: string;
+  /** Masofaviy tezkor Gapiring worker (masalan, HF CPU Basic 2 vCPU / 16 GB RAM) */
+  gapiringWorkerUrl?: string;
+  gapiringWorkerSecret?: string;
+  gapiringRemoteFallback?: boolean;
   hfSpaceUrl?: string;
   hfToken?: string;
   hfSpaceApiSecret?: string;

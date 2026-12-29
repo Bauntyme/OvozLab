@@ -11,27 +11,60 @@ import type {
   VoiceInfo,
 } from "./types";
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "include",
-    headers: {
-      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  });
+async function req<T>(url: string, init?: RequestInit, timeoutMs = 25_000): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  const canRetry = method === "GET" || url.includes("/warmup");
+  const maxAttempts = canRetry ? 2 : 1;
 
-  if (!res.ok) {
-    let message = `Xato (${res.status})`;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // ignore
+      const res = await fetch(url, {
+        credentials: "include",
+        signal: controller.signal,
+        headers: {
+          ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+          ...(init?.headers ?? {}),
+        },
+        ...init,
+      });
+
+      if (!res.ok) {
+        let message = `Xato (${res.status})`;
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data.error) message = data.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(message);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      lastErr = err;
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      const isNetwork =
+        err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(String(err));
+      if (canRetry && attempt + 1 < maxAttempts && (isNetwork || isAbort)) {
+        await new Promise((r) => setTimeout(r, 900));
+        continue;
+      }
+      if (isAbort) {
+        throw new Error("Server javob berish vaqti tugadi. Qisqaroq matn bilan yoki birozdan keyin qayta urinib ko‘ring.");
+      }
+      if (isNetwork) {
+        throw new Error(
+          "Server bilan aloqa uzildi (server uyg‘onayotgan yoki band bo‘lishi mumkin). 2 soniyadan keyin qayta urinib ko‘ring."
+        );
+      }
+      throw err instanceof Error ? err : new Error(String(err));
+    } finally {
+      window.clearTimeout(timer);
     }
-    throw new Error(message);
   }
-  return (await res.json()) as T;
+  throw lastErr instanceof Error ? lastErr : new Error("Ulanish xatosi.");
 }
 
 export const api = {
@@ -77,10 +110,14 @@ export const api = {
     scriptMode: "auto" | "latin" | "cyrillic";
     pauseScale: number;
   }) =>
-    req<GenerationItem>("/api/v1/tts", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    req<GenerationItem>(
+      "/api/v1/tts",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      120_000
+    ),
 
   dialogue: (payload: {
     lines: Array<{
@@ -95,10 +132,14 @@ export const api = {
     format: AudioFormat;
     speed: number;
   }) =>
-    req<GenerationItem>("/api/v1/dialogue", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    req<GenerationItem>(
+      "/api/v1/dialogue",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      150_000
+    ),
 
   history: (search = "") =>
     req<{ items: GenerationItem[] }>(

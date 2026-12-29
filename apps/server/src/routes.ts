@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { ALL_EMOTIONS, AVAILABLE_AUDIO_TAGS, buildSpeechPlan, type EmotionKey } from "@ovozlab/uzbek-nlp";
+import {
+  ALL_EMOTIONS,
+  AVAILABLE_AUDIO_TAGS,
+  EMOTION_CATALOG,
+  buildSpeechPlan,
+  resolveEmotion,
+  type EmotionKey,
+} from "@ovozlab/uzbek-nlp";
 import { getProviderStatuses, synthesizeDialogue, warmupGapiringWorker } from "@ovozlab/tts-core";
 import {
   ADMIN_USER_ID,
@@ -57,6 +64,9 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       storage: storage.mode,
       googleAuthEnabled: isGoogleAuthEnabled(),
       gapiringEnabled: appConfig.provider.gapiringEnabled !== false,
+      gapiringMode: appConfig.provider.gapiringWorkerUrl ? "remote" : "local",
+      gapiringModel: appConfig.provider.gapiringModel || "edge",
+      emotionsCount: ALL_EMOTIONS.length,
       hfSpaceConfigured: Boolean(appConfig.provider.hfSpaceUrl),
       elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
     });
@@ -331,13 +341,86 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     res.json(plan);
   });
 
+  app.get("/api/v1/emotions", authMw, (_req: Request, res: Response) => {
+    res.json({
+      emotions: EMOTION_CATALOG,
+      audioTags: AVAILABLE_AUDIO_TAGS,
+      dramaPresets: EMOTION_CATALOG.filter((e) => e.group === "drama").map((e) => e.key),
+    });
+  });
+
+  app.get("/api/v1/status/fast", authMw, (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      gapiringEnabled: appConfig.provider.gapiringEnabled !== false,
+      gapiringMode: appConfig.provider.gapiringWorkerUrl ? "remote" : "local",
+      gapiringModel: appConfig.provider.gapiringModel || "edge",
+      navoiyConfigured: Boolean(appConfig.provider.hfSpaceUrl),
+      elevenLabsConfigured: Boolean(appConfig.provider.elevenLabsApiKey),
+      emotionsCount: ALL_EMOTIONS.length,
+    });
+  });
+
   app.post("/api/v1/warmup", authMw, (_req: Request, res: Response) => {
     warmupGapiringWorker(appConfig.provider).catch(() => undefined);
-    res.json({ ok: true, warming: appConfig.provider.gapiringEnabled !== false });
+    res.json({
+      ok: true,
+      warming: appConfig.provider.gapiringEnabled !== false,
+      mode: appConfig.provider.gapiringWorkerUrl ? "remote" : "local",
+    });
+  });
+
+  // Tezkor binary audio stream (JSON roundtrip va base64 overhead yo'q — bot/API lar uchun!)
+  app.post("/api/v1/tts/stream", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      text: z.string().min(1).max(60000),
+      voiceId: z.string().optional().default("gp-m1-news"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
+      emotion: z.string().optional(),
+      speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      naturalPauses: z.boolean().optional().default(false),
+      normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      normalizeText: z.boolean().optional().default(true),
+      scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
+      return;
+    }
+    const auth = getAuth(req);
+    const t0 = Date.now();
+    try {
+      const out = await runAndPersistSynthesis({
+        store,
+        storage,
+        baseUrl: getBaseUrl(req),
+        userId: auth.userId,
+        source: auth.kind === "session" ? "web" : "api",
+        actor: auth.actor,
+        ...parsed.data,
+        emotion: resolveEmotion(parsed.data.emotion) ?? "neutral",
+      });
+      const buf = await storage.get(out.record.storageKey);
+      if (!buf) {
+        res.status(500).json({ error: "Audio fayli topilmadi." });
+        return;
+      }
+      res.setHeader("Content-Type", out.record.mimeType);
+      res.setHeader("X-Audio-Id", out.record.id);
+      res.setHeader("X-Audio-Duration-Ms", String(out.record.durationMs));
+      res.setHeader("X-Provider-Used", out.record.providerUsed);
+      res.setHeader("X-From-Cache", out.fromCache ? "1" : "0");
+      res.setHeader("X-Gen-Ms", String(Date.now() - t0));
+      res.setHeader("Content-Length", String(buf.length));
+      res.end(buf);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Sintez xatosi." });
+    }
   });
 
   app.post("/api/v1/tts", authMw, async (req: Request, res: Response) => {
-    const emotionSchema = z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]);
     const schema = z.object({
       text: z.string().min(1).max(60000),
       voiceId: z.string().optional().default("gp-m1-news"),
@@ -346,7 +429,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         .optional()
         .default("auto"),
       model: z.string().optional(),
-      emotion: emotionSchema.optional().default("neutral"),
+      emotion: z.string().optional().default("neutral"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
       naturalPauses: z.boolean().optional().default(false),
       normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
@@ -374,6 +457,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         source: auth.kind === "session" ? "web" : "api",
         actor: auth.actor,
         ...parsed.data,
+        emotion: resolveEmotion(parsed.data.emotion) ?? "neutral",
       });
       res.json({
         ...out.record,
@@ -396,7 +480,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
             voiceId: z.string().min(1),
             provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
-            emotion: z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]).optional(),
+            emotion: z.string().optional(),
             pauseAfterMs: z.number().int().min(100).max(3000).optional(),
           })
         )
@@ -426,6 +510,10 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       const result = await synthesizeDialogue(
         {
           ...parsed.data,
+          lines: parsed.data.lines.map((l) => ({
+            ...l,
+            emotion: resolveEmotion(l.emotion),
+          })),
           customRules: rules.map((r) => ({
             pattern: r.pattern,
             replacement: r.replacement,

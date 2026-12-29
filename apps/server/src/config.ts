@@ -60,6 +60,9 @@ export const appConfig = {
     gapiringModel: parseGapiringModel(process.env.GAPIRING_MODEL),
     gapiringScriptPath:
       process.env.GAPIRING_SCRIPT_PATH?.trim() || resolve(process.cwd(), "scripts/gapiring_synth.py"),
+    gapiringWorkerUrl: process.env.GAPIRING_WORKER_URL?.trim() || undefined,
+    gapiringWorkerSecret: process.env.GAPIRING_WORKER_SECRET?.trim() || undefined,
+    gapiringRemoteFallback: process.env.GAPIRING_REMOTE_FALLBACK !== "false",
     hfSpaceUrl: process.env.HF_SPACE_URL?.trim() || undefined,
     hfToken: process.env.HF_TOKEN?.trim() || undefined,
     hfSpaceApiSecret: process.env.HF_SPACE_API_SECRET?.trim() || undefined,

@@ -4,12 +4,13 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline";
-import type { EmotionKey } from "@ovozlab/uzbek-nlp";
+import { DRAMA_EMOTIONS, type EmotionKey } from "@ovozlab/uzbek-nlp";
 import type { ProviderConfig, VoiceInfo } from "../types.js";
 
 const SENTINEL = "OVOZLAB_JSON:";
 const DEFAULT_IDLE_SEC = Math.max(30, Number(process.env.GAPIRING_IDLE_SEC || 300));
 const REQUEST_TIMEOUT_MS = 180_000;
+const REMOTE_TIMEOUT_MS = 90_000;
 
 export interface GapiringSynthesizeOptions {
   text: string;
@@ -28,6 +29,7 @@ export interface GapiringMarks {
   serious: boolean;
   hesitant: boolean;
   pace?: "slow" | "fast";
+  pauseSec: number;
 }
 
 interface WorkerResponse {
@@ -80,59 +82,86 @@ const PACE_MANNERS_OPERATOR_ASSISTANT = new Set([
   "persuasive",
 ]);
 
-const EMOTIONAL_ONLY_MAP: Partial<Record<EmotionKey, string>> = {
-  sad: "upset",
-  angry: "angry",
-  surprised: "curious",
-  laughs: "joking",
-  curious: "curious",
-  joking: "joking",
-  grateful: "grateful",
-  worried: "worried",
-  tired: "tired",
-  irritated: "irritated",
-  confused: "confused",
-  hurried: "hurried",
-  elderly: "elderly",
+const EMOTIONAL_ONLY_MAP: Partial<Record<EmotionKey, { manner: string; pauseSec?: number }>> = {
+  sad: { manner: "upset", pauseSec: 0.48 },
+  angry: { manner: "angry", pauseSec: 0.32 },
+  surprised: { manner: "curious", pauseSec: 0.35 },
+  laughs: { manner: "joking", pauseSec: 0.25 },
+  curious: { manner: "curious", pauseSec: 0.32 },
+  joking: { manner: "joking", pauseSec: 0.25 },
+  grateful: { manner: "grateful", pauseSec: 0.35 },
+  worried: { manner: "worried", pauseSec: 0.4 },
+  tired: { manner: "tired", pauseSec: 0.5 },
+  irritated: { manner: "irritated", pauseSec: 0.3 },
+  confused: { manner: "confused", pauseSec: 0.42 },
+  hurried: { manner: "hurried", pauseSec: 0.16 },
+  elderly: { manner: "elderly", pauseSec: 0.52 },
+  sceptical: { manner: "sceptical", pauseSec: 0.45 },
+  // === Drama & Kino ===
+  drama: { manner: "upset", pauseSec: 0.55 },
+  suspense: { manner: "worried", pauseSec: 0.65 },
+  heartbroken: { manner: "upset", pauseSec: 0.68 },
+  monologue: { manner: "calm", pauseSec: 0.72 },
+  fearful: { manner: "worried", pauseSec: 0.42 },
 };
+
+const KNOWN_STRIP_TAGS =
+  /^(?:drama|dramatik|dramalik|dramatic|kino|cinema|teatr|suspense|sirli|tarang|tense|triller|heartbroken|tragik|tragediya|yurakdan|heroic|qahramon|qahramonona|epik|epic|treyler|monologue|monolog|romantic|romantik|storyteller|hikoya|hikoyachi|ertak|tale|fearful|qo['‘’]rquv|qo['‘’]rqinchli|vahima|scared|sceptical|skeptical|shubhali|kinoya|xursand|quvnoq|happy|cheerful|pichirlab|whisper|whispering|jiddiy|serious|sokin|calm|iliq|warm|xafa|sad|hayratda|surprised|hayajonli|excited|jahldor|angry|hamdart|empathetic|qiziquvchan|curious|hazil|joking|minnatdor|grateful|xavotirli|worried|charchagan|tired|asabiy|irritated|hayron|confused|shoshilib|hurried|ishontirib|persuasive|keksa|elderly|oddiy|neutral)$/;
 
 /**
  * O'zbekcha inline teglarni Gapiring v2 ning haqiqiy event simvollariga o'giradi:
  * [laugh] (§), [pause] (¦), [breath] (¶), [sigh] (¤).
- * Hissiyot teglari esa matndan tozalanadi (hech qachon ovozli o'qilmaydi!).
+ * Drama rejimida nuqtalash (... / —) atrofida tabiiy teatr pauza/nafas qo'shadi!
  */
-export function translateTagsForGapiring(input: string): string {
-  return input
-    .replace(/\[([^\[\]]{1,32})\]/g, (full, rawInner: string) => {
-      const token = rawInner.trim().toLowerCase();
-      if (token === "kulib" || token === "kulgi" || token === "laugh" || token === "laughs") {
-        return " [laugh] ";
-      }
-      if (token === "nafas" || token === "breath") {
-        return " [breath] ";
-      }
-      if (
-        token === "xo'rsinib" ||
-        token === "xo‘rsinib" ||
-        token === "xo’rsinib" ||
-        token === "sigh"
-      ) {
-        return " [sigh] ";
-      }
-      if (/^(?:pauza|pause)(?:\s*:?\s*\d+(?:[.,]\d+)?\s*(?:ms|s|sek)?)?$/.test(token)) {
-        return " [pause] ";
-      }
-      if (
-        /^(?:xursand|quvnoq|happy|cheerful|pichirlab|whisper|whispering|jiddiy|serious|sokin|calm|iliq|warm|xafa|sad|hayratda|surprised|hayajonli|excited|jahldor|angry|hamdart|empathetic|qiziquvchan|curious|hazil|joking|minnatdor|grateful|xavotirli|worried|charchagan|tired|asabiy|irritated|hayron|confused|shoshilib|hurried|ishontirib|persuasive|keksa|elderly|oddiy|neutral)$/.test(
-          token
-        )
-      ) {
-        return " ";
-      }
-      return full;
-    })
-    .replace(/\s+/g, " ")
-    .trim();
+export function translateTagsForGapiring(input: string, emotion?: EmotionKey): string {
+  let out = input.replace(/\[([^\[\]]{1,32})\]/g, (full, rawInner: string) => {
+    const token = rawInner.trim().toLowerCase();
+    if (token === "kulib" || token === "kulgi" || token === "laugh" || token === "laughs") {
+      return " [laugh] ";
+    }
+    if (token === "nafas" || token === "breath") {
+      return " [breath] ";
+    }
+    if (
+      token === "xo'rsinib" ||
+      token === "xo‘rsinib" ||
+      token === "xo’rsinib" ||
+      token === "sigh"
+    ) {
+      return " [sigh] ";
+    }
+    if (/^(?:pauza|pause)(?:\s*:?\s*\d+(?:[.,]\d+)?\s*(?:ms|s|sek)?)?$/.test(token)) {
+      return " [pause] ";
+    }
+    if (KNOWN_STRIP_TAGS.test(token)) {
+      return " ";
+    }
+    return full;
+  });
+
+  // Drama va hikoya rejimida tinish belgilariga tabiiy kino pauza/nafas urishi (so'zlar o'zgarmaydi!)
+  if (emotion && DRAMA_EMOTIONS.has(emotion)) {
+    const hasCustomEvents = /\[(?:laugh|pause|breath|sigh)\]/.test(out);
+    if (emotion === "heartbroken" && !hasCustomEvents && out.trim().length > 12) {
+      out = `[sigh] ${out}`;
+    } else if ((emotion === "suspense" || emotion === "fearful") && !hasCustomEvents && out.trim().length > 18) {
+      out = `[breath] ${out}`;
+    }
+
+    // Uch nuqta (...) -> dramatik pauza
+    out = out.replace(/\.{3}|…/g, " [pause] ...");
+    // Gaplar orasida drama nafas ritmi (faqat foydalanuvchi o'zi event qo'ymagan bo'lsa, max 2 joyga)
+    if (!hasCustomEvents && (emotion === "drama" || emotion === "monologue" || emotion === "suspense")) {
+      let added = 0;
+      out = out.replace(/([!?])\s+(?=[A-ZА-ЯЎҚҒҲO‘G‘])/g, (m, punc: string) => {
+        if (added >= 2) return m;
+        added += 1;
+        return `${punc} [pause] `;
+      });
+    }
+  }
+
+  return out.replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -150,12 +179,32 @@ export function resolveGapiringMarks(
   let serious = Boolean(voice.gapiringSerious);
   let hesitant = false;
   let pace: "slow" | "fast" | undefined = voice.gapiringPace;
+  let pauseSec = 0.25;
 
-  // 1) Aniq hissiyot tanlangan bo'lsa — eng ifodali Gapiring v2 roli va ohangingiga o'tkazamiz
-  const emotionalManner = emotion ? EMOTIONAL_ONLY_MAP[emotion] : undefined;
-  if (emotionalManner) {
+  // 1) Aniq hissiyot / drama rejimi
+  const emotionalCfg = emotion ? EMOTIONAL_ONLY_MAP[emotion] : undefined;
+  if (emotionalCfg) {
     role = "emotional";
-    manner = emotionalManner;
+    manner = emotionalCfg.manner;
+    pauseSec = emotionalCfg.pauseSec ?? 0.35;
+    serious = false;
+    pace = undefined;
+  } else if (emotion === "heroic") {
+    role = "operator";
+    manner = "persuasive";
+    pace = "slow";
+    pauseSec = 0.52;
+    serious = false;
+  } else if (emotion === "romantic") {
+    role = "assistant";
+    manner = "soothing";
+    pauseSec = 0.5;
+    serious = false;
+    pace = undefined;
+  } else if (emotion === "storyteller") {
+    role = "narrator";
+    manner = "tale";
+    pauseSec = 0.48;
     serious = false;
     pace = undefined;
   } else if (emotion === "happy") {
@@ -168,29 +217,35 @@ export function resolveGapiringMarks(
     manner = "cheerful";
     serious = false;
     pace = "fast";
+    pauseSec = 0.2;
   } else if (emotion === "warm") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "warm";
+    pauseSec = 0.3;
     serious = false;
     pace = undefined;
   } else if (emotion === "empathetic") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "empathetic";
+    pauseSec = 0.36;
     serious = false;
     pace = undefined;
   } else if (emotion === "whisper") {
     role = "assistant";
     manner = "soothing";
+    pauseSec = 0.38;
     serious = false;
     pace = undefined;
   } else if (emotion === "persuasive") {
     role = "operator";
     manner = "persuasive";
+    pauseSec = 0.32;
     serious = false;
     pace = undefined;
   } else if (emotion === "calm") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "calm";
+    pauseSec = 0.34;
     serious = false;
     pace = undefined;
   } else if (emotion === "serious") {
@@ -254,7 +309,7 @@ export function resolveGapiringMarks(
     pace = undefined;
   }
 
-  return { role, manner, serious, hesitant, pace };
+  return { role, manner, serious, hesitant, pace, pauseSec };
 }
 
 function getScriptPath(): string {
@@ -422,13 +477,62 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+async function synthesizeViaRemoteWorker(
+  url: string,
+  secret: string | undefined,
+  payload: Record<string, unknown>
+): Promise<{ buffer: Buffer; ext: string }> {
+  const endpoint = `${url.replace(/\/+$/, "")}/synthesize`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Remote worker HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const arr = await res.arrayBuffer();
+    const buffer = Buffer.from(arr);
+    if (buffer.length < 100) {
+      throw new Error("Remote Gapiring worker bo\u2018sh audio qaytardi.");
+    }
+    return { buffer, ext: "wav" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Foydalanuvchi Studio ochganda fonda model va m1/f1 ovoz KV holatini oldindan qizdirib qo'yadi.
- * 1-bosishda ham kutish deyarli 0 bo'ladi!
+ * Remote tezkor Gapiring worker (masalan, HF CPU Basic 2 vCPU / 16 GB RAM) bo'lsa uni ping qiladi,
+ * aks holda lokal Python worker + m1/f1 ovoz KV holatini oldindan qizdirib qo'yadi.
  */
 export function warmupGapiringWorker(config: ProviderConfig): Promise<void> {
   if (config.gapiringEnabled === false) return Promise.resolve();
   if (warmingInFlight) return warmingInFlight;
+
+  const remoteUrl = config.gapiringWorkerUrl?.trim();
+  if (remoteUrl) {
+    warmingInFlight = fetch(`${remoteUrl.replace(/\/+$/, "")}/warm`, {
+      method: "POST",
+      headers: config.gapiringWorkerSecret
+        ? { Authorization: `Bearer ${config.gapiringWorkerSecret}` }
+        : undefined,
+    })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        warmingInFlight = null;
+      });
+    return warmingInFlight;
+  }
 
   const pythonBin = config.gapiringPython || "python3";
   const scriptPath = config.gapiringScriptPath || getScriptPath();
@@ -438,7 +542,7 @@ export function warmupGapiringWorker(config: ProviderConfig): Promise<void> {
     try {
       await sendToWorker(pythonBin, scriptPath, { cmd: "warm", model });
     } catch {
-      // Best-effort warmup — never fail page load
+      // Best-effort warmup
     }
   }).finally(() => {
     warmingInFlight = null;
@@ -450,11 +554,6 @@ export function warmupGapiringWorker(config: ProviderConfig): Promise<void> {
 export async function synthesizeWithGapiring(
   options: GapiringSynthesizeOptions
 ): Promise<{ buffer: Buffer; ext: string }> {
-  const pythonBin = options.config.gapiringPython || "python3";
-  const scriptPath = options.config.gapiringScriptPath || getScriptPath();
-  const dir = await mkdtemp(join(tmpdir(), "ovozlab-gapiring-"));
-  const outPath = join(dir, "out.wav");
-
   const speed = options.speed ?? 1.0;
   const marks = resolveGapiringMarks(
     options.voice,
@@ -462,7 +561,7 @@ export async function synthesizeWithGapiring(
     speed,
     Boolean(options.naturalPauses)
   );
-  const preparedText = translateTagsForGapiring(options.text);
+  const preparedText = translateTagsForGapiring(options.text, options.emotion);
   if (!preparedText) {
     throw new Error("Gapiring v2 xatosi: matn bo\u2018sh bo\u2018lib qoldi.");
   }
@@ -483,8 +582,32 @@ export async function synthesizeWithGapiring(
     serious: marks.serious,
     hesitant: marks.hesitant,
     pace: marks.pace,
+    pauseSec: marks.pauseSec,
     normalize,
   };
+
+  // === Tezkor masofaviy worker (masalan, HF CPU Basic 2 vCPU / 16 GB RAM) ===
+  const remoteUrl = options.config.gapiringWorkerUrl?.trim();
+  if (remoteUrl) {
+    try {
+      return await synthesizeViaRemoteWorker(
+        remoteUrl,
+        options.config.gapiringWorkerSecret,
+        payload
+      );
+    } catch (remoteErr) {
+      if (options.config.gapiringRemoteFallback === false) {
+        const msg = remoteErr instanceof Error ? remoteErr.message : String(remoteErr);
+        throw new Error(`Gapiring remote worker xatosi: ${msg}`);
+      }
+      // Remote uxlab qolgan yoki uzilgan bo'lsa — lokal CPU worker'ga xavfsiz o'tamiz!
+    }
+  }
+
+  const pythonBin = options.config.gapiringPython || "python3";
+  const scriptPath = options.config.gapiringScriptPath || getScriptPath();
+  const dir = await mkdtemp(join(tmpdir(), "ovozlab-gapiring-"));
+  const outPath = join(dir, "out.wav");
 
   try {
     await enqueue(async () => {

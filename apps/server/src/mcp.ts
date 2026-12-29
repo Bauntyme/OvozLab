@@ -3,7 +3,13 @@ import type { Express, Request, Response } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { ALL_EMOTIONS, buildSpeechPlan, type EmotionKey } from "@ovozlab/uzbek-nlp";
+import {
+  AVAILABLE_AUDIO_TAGS,
+  EMOTION_CATALOG,
+  buildSpeechPlan,
+  resolveEmotion,
+  type EmotionKey,
+} from "@ovozlab/uzbek-nlp";
 import {
   BUILTIN_VOICES,
   computeCacheKey,
@@ -61,7 +67,12 @@ export function buildAudioPublicUrl(baseUrl: string, record: GenerationRecord): 
   return `${baseUrl}/api/audio/${record.id}?token=${token}`;
 }
 
-const EMOTION_SCHEMA = z.enum(ALL_EMOTIONS as unknown as [EmotionKey, ...EmotionKey[]]);
+const EMOTION_INPUT_SCHEMA = z
+  .string()
+  .optional()
+  .describe(
+    "Hissiyot/drama rejimi. Drama & kino: drama, suspense (sirli), heartbroken (tragik/yurakdan), heroic (qahramonona/epik), monologue, romantic, storyteller (ertak/hikoya), fearful (qo'rqinchli), sceptical (shubhali). Asosiy: warm, happy, calm, serious, empathetic, persuasive, excited, whisper, neutral. Jonli: laughs, joking, curious, grateful, surprised, worried, sad, tired, confused, hurried, irritated, angry, elderly. O'zbekcha nomlar ham ishlaydi ('dramalik', 'kino', 'tragik', 'sirli', 'romantik')."
+  );
 
 export async function runAndPersistSynthesis(params: {
   store: DataStore;
@@ -121,7 +132,7 @@ export async function runAndPersistSynthesis(params: {
             // ignore bad regex
           }
         }
-        const prepared = translateTagsForGapiring(ruleText);
+        const prepared = translateTagsForGapiring(ruleText, params.emotion);
         const fastKey = computeCacheKey({
           text: prepared,
           voiceId: gpVoice.id,
@@ -255,7 +266,30 @@ export function createOvozLabMcpServer(
         "- Har doim provider='auto' yuboring: server voiceId ga qarab qat'iy o'z dvigatelini tanlaydi va bir katalogni boshqasiga almashtirib yubormaydi.",
         "- ARALASH (MIX) DIALOG: agar bitta dialogda turli katalog ovozlari so'ralsa (masalan, erkak Umid = hf-umid [Navoiy] + ayol Laylo/Gapiring = gp-f1-news [Gapiring]), synthesize_dialogue tool'ini provider='auto' bilan chaqirib, har bir qatorga o'z voiceId sini yozing. Server har bir qatorni o'z dvigatelida sintez qilib bitta audio faylga birlashtiradi.",
         "- Javobda audio havola bilan birga qaysi ovoz qaysi dvigatelda (Gapiring / Navoiy) yaratilganini lineDetails/providersUsed asosida qisqa ko'rsating.",
+        "",
+        "DRAMA & HISSIYOT QOIDALARI (31 TA OHANG):",
+        "- Foydalanuvchi 'dramalik', 'drama', 'kino', 'tragediya', 'treyler', 'hikoya', 'ertak', 'qo'rqinchli', 'romantik', 'monolog' desa → emotion parametriga mos rejimni qo'ying: drama, suspense, heartbroken, heroic, monologue, romantic, storyteller, fearful, sceptical!",
+        "- Dramatik matnda tabiiy [nafas], [xo‘rsinib], [kulib], [pauza: 0.8s] teglarini ham ishlating (Gapiring v2 bularni haqiqiy event simvollarga o'giradi).",
+        "- Dialogda har bir qatorga alohida emotion bering (masalan, qator 1: 'angry', qator 2: 'heartbroken', hikoyachi: 'drama').",
+        "- Barcha mavjud hissiyotlarni ko'rish uchun list_emotions tool'ini chaqiring.",
       ].join("\n"),
+    }
+  );
+
+  server.tool(
+    "list_emotions",
+    "OvozLab qo'llab-quvvatlaydigan 31 ta hissiyot va drama/kino rejimlarini (drama, suspense, heartbroken, heroic, monologue, romantic, storyteller, fearful, sceptical...) hamda native teglarni ([nafas], [xo‘rsinib], [kulib], [pauza]) qaytaradi.",
+    { group: z.enum(["drama", "core", "human"]).optional() },
+    async ({ group }) => {
+      const emotions = group ? EMOTION_CATALOG.filter((e) => e.group === group) : EMOTION_CATALOG;
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ emotions, audioTags: AVAILABLE_AUDIO_TAGS }, null, 2),
+          },
+        ],
+      };
     }
   );
 
@@ -343,7 +377,7 @@ export function createOvozLabMcpServer(
         .default("auto")
         .describe("Tavsiya: 'auto' — voiceId qaysi katalogga tegishli bo'lsa o'sha dvigatel qat'iy ishlatiladi."),
       model: z.string().optional(),
-      emotion: EMOTION_SCHEMA.optional().default("warm"),
+      emotion: EMOTION_INPUT_SCHEMA.default("warm"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
       naturalPauses: z.boolean().optional().default(false),
       normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
@@ -351,6 +385,7 @@ export function createOvozLabMcpServer(
       scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
     },
     async (args) => {
+      const resolvedEmotion = resolveEmotion(args.emotion) ?? "warm";
       const out = await runAndPersistSynthesis({
         store,
         storage,
@@ -359,6 +394,7 @@ export function createOvozLabMcpServer(
         source: "mcp",
         actor,
         ...args,
+        emotion: resolvedEmotion,
       });
       return {
         content: [
@@ -371,6 +407,8 @@ export function createOvozLabMcpServer(
                 voiceId: out.record.voiceId,
                 voiceName: out.record.voiceName,
                 catalog: out.catalog,
+                emotionUsed: resolvedEmotion,
+                fromCache: out.fromCache,
                 durationSec: Math.round(out.record.durationMs / 100) / 10,
                 format: out.record.format,
                 providerUsed: out.record.providerUsed,
@@ -401,7 +439,7 @@ export function createOvozLabMcpServer(
               .describe("Har qator uchun alohida ovoz: 'hf-umid'/'Umid', 'hf-nilufar'/'Nilufar', 'gp-f1-news'/'Laylo'/'gapiring-female', 'gp-m1-news'/'Akmal'/'gapiring' va h.k."),
             provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional(),
             text: z.string().min(1),
-            emotion: EMOTION_SCHEMA.optional(),
+            emotion: EMOTION_INPUT_SCHEMA,
             pauseAfterMs: z.number().int().min(100).max(3000).optional(),
           })
         )
@@ -422,7 +460,10 @@ export function createOvozLabMcpServer(
       ]);
       const res = await synthesizeDialogue(
         {
-          lines,
+          lines: lines.map((l) => ({
+            ...l,
+            emotion: resolveEmotion(l.emotion),
+          })),
           provider,
           format,
           speed,

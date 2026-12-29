@@ -85,19 +85,27 @@ export function parseWavDurationMs(buffer: Buffer): number {
   return Math.round((dataSize / byteRate) * 1000);
 }
 
-const MASTER_CHAIN =
+export type MasteringProfile = "standard" | "drama";
+
+const MASTER_CHAIN_STANDARD =
   "highpass=f=70,equalizer=f=190:t=q:w=1.1:g=1.3,equalizer=f=3100:t=q:w=1.5:g=0.7,equalizer=f=6800:t=q:w=2.0:g=-1.6,acompressor=threshold=-19dB:ratio=2.2:attack=15:release=140:makeup=1.5dB,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
 
+// Kino/drama mastering: chuqurroq ko'krak rezonansi, kengroq dinamika (pichir/baland kontrast!)
+const MASTER_CHAIN_DRAMA =
+  "highpass=f=60,equalizer=f=150:t=q:w=1.0:g=2.1,equalizer=f=360:t=q:w=1.8:g=-0.8,equalizer=f=3400:t=q:w=1.4:g=0.9,equalizer=f=6500:t=q:w=2.0:g=-1.4,acompressor=threshold=-22dB:ratio=2.6:attack=20:release=180:makeup=2.0dB,alimiter=limit=0.96,loudnorm=I=-15:TP=-1.2:LRA=13";
+
 /**
- * Bir nechta audio bo'laklarni tabiiy pauza va ffmpeg loudnorm (-16 LUFS) bilan
+ * Bir nechta audio bo'laklarni tabiiy pauza va ffmpeg loudnorm bilan
  * bitta tiniq faylga birlashtiradi.
  * Bitta bo'lak (pauseAfterMs === 0) uchun tezkor 1-pass ffmpeg ishlaydi (3x kam spawn!).
  */
 export async function stitchAndMasterAudio(
   segments: AudioSegmentBuffer[],
   format: AudioFormat,
-  ffmpegPath = "ffmpeg"
+  ffmpegPath = "ffmpeg",
+  profile: MasteringProfile = "standard"
 ): Promise<{ buffer: Buffer; durationMs: number }> {
+  const masterChain = profile === "drama" ? MASTER_CHAIN_DRAMA : MASTER_CHAIN_STANDARD;
   if (segments.length === 0) {
     throw new Error("Birlashtirish uchun audio bo'lak topilmadi.");
   }
@@ -130,7 +138,7 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          `${fadeFilter},${MASTER_CHAIN}`,
+          `${fadeFilter},${masterChain}`,
           ...formatArgsForOutput(format),
           outPath,
         ],
@@ -240,7 +248,7 @@ export async function stitchAndMasterAudio(
         "-i",
         concatListPath,
         "-af",
-        MASTER_CHAIN,
+        masterChain,
         ...formatArgsForOutput(format),
         outPath,
       ],

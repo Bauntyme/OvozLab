@@ -124,6 +124,27 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
               {copied === "mixprompt" ? "Nusxalandi" : "Sinov prompt"}
             </button>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E85D2F]/25 bg-[#E85D2F]/5 px-3 py-2.5">
+            <span className="text-[11.5px] font-mono text-zinc-200">
+              “Dramalik qilib o‘qi: tungi shahar jimjit edi... bu oxirgi imkoniyat!”
+            </span>
+            <button
+              onClick={() =>
+                copy(
+                  "dramaprompt",
+                  "Gapiring ovozida dramalik qilib o'qi (emotion='drama'): Tungi shahar jimjit edi... bu oxirgi imkoniyat!"
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E85D2F]/35 bg-[#E85D2F]/15 hover:bg-[#E85D2F]/25 text-[11px] text-[#F5B097] cursor-pointer shrink-0 transition"
+            >
+              {copied === "dramaprompt" ? (
+                <Check className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              {copied === "dramaprompt" ? "Nusxalandi" : "Drama prompt"}
+            </button>
+          </div>
         </div>
       </div>
 

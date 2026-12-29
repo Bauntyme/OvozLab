@@ -8,6 +8,7 @@ interface Line {
   id: string;
   speaker: string;
   voiceId: string;
+  emotion: string;
   text: string;
   pauseAfterMs: number;
 }
@@ -32,6 +33,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       id: "1",
       speaker: "Akmal",
       voiceId: defaultMale,
+      emotion: "serious",
       text: "Assalomu alaykum. Bugun OvozLab studiyasidagi ikkita alohida katalogni ko‘rib chiqamiz.",
       pauseAfterMs: 450,
     },
@@ -39,6 +41,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       id: "2",
       speaker: "Laylo",
       voiceId: defaultFemale,
+      emotion: "warm",
       text: "Gapiring v2 o‘zbekcha 24/7 diktor, Navoiy TTS GPU esa hissiyot va ovoz klonlash uchun.",
       pauseAfterMs: 450,
     },
@@ -70,7 +73,37 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         id: String(Date.now()),
         speaker: isMaleTurn ? "Akmal" : "Laylo",
         voiceId: nextVoice,
+        emotion: "neutral",
         text: "",
+        pauseAfterMs: 450,
+      },
+    ]);
+  };
+
+  const applyDramaPreset = () => {
+    setLines([
+      {
+        id: String(Date.now()),
+        speaker: "Hikoyachi",
+        voiceId: defaultMale,
+        emotion: "suspense",
+        text: "Tungi shahar jimjit edi... [pauza: 0.6s] Ammo o‘sha eshik ortida kimdir kutayotganini ikkisi ham bilmasdi.",
+        pauseAfterMs: 650,
+      },
+      {
+        id: String(Date.now() + 1),
+        speaker: "Laylo",
+        voiceId: defaultFemale,
+        emotion: "fearful",
+        text: "Eshitdingmi? [nafas] Bu safar qayta olmaymiz... endi juda kech!",
+        pauseAfterMs: 550,
+      },
+      {
+        id: String(Date.now() + 2),
+        speaker: "Akmal",
+        voiceId: defaultMale,
+        emotion: "heroic",
+        text: "Qo‘rqma! Men yoningdaman. Oxirigacha boramiz!",
         pauseAfterMs: 450,
       },
     ]);
@@ -84,6 +117,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         id: String(Date.now()),
         speaker: "Umid",
         voiceId: umid?.id || defaultMale,
+        emotion: "warm",
         text: "Salom! Mening ovozim Navoiy TTS GPU katalogidan olinmoqda.",
         pauseAfterMs: 450,
       },
@@ -91,7 +125,8 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         id: String(Date.now() + 1),
         speaker: "Laylo",
         voiceId: laylo?.id || defaultFemale,
-        text: "Meniki esa Gapiring v2 orqali 24/7 CPU’da bitta audio trekka qo‘shildi.",
+        emotion: "drama",
+        text: "Meniki esa Gapiring v2 orqali dramatik ohangda bitta audio trekka qo‘shildi.",
         pauseAfterMs: 450,
       },
     ]);
@@ -113,9 +148,10 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
     setError("");
     try {
       const res = await api.dialogue({
-        lines: nonEmpty.map(({ speaker, voiceId, text, pauseAfterMs }) => ({
+        lines: nonEmpty.map(({ speaker, voiceId, emotion, text, pauseAfterMs }) => ({
           speaker,
           voiceId,
+          emotion,
           text,
           pauseAfterMs,
         })),
@@ -155,6 +191,12 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
               </button>
             ))}
           </div>
+          <button
+            onClick={applyDramaPreset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E85D2F]/35 bg-[#E85D2F]/10 hover:bg-[#E85D2F]/20 text-[12px] text-[#F5B097] cursor-pointer transition"
+          >
+            Drama sahna
+          </button>
           <button
             onClick={applyMixPreset}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.07] text-[12px] text-zinc-300 cursor-pointer transition"
@@ -208,6 +250,35 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
                           {v.name} — {v.gender === "female" ? "Qiz bola" : "Erkak"}
                         </option>
                       ))}
+                  </optgroup>
+                </select>
+                <select
+                  value={line.emotion}
+                  onChange={(e) => updateLine(line.id, { emotion: e.target.value })}
+                  className="rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2 py-1.5 text-[11.5px] text-zinc-200 focus:outline-none focus:border-white/25"
+                  title="Qator hissiyoti"
+                >
+                  <optgroup label="Drama & Kino">
+                    <option value="drama">Drama</option>
+                    <option value="suspense">Sirli / Tarang</option>
+                    <option value="heartbroken">Tragik / Ezilib</option>
+                    <option value="heroic">Qahramonona</option>
+                    <option value="monologue">Monolog</option>
+                    <option value="romantic">Romantik</option>
+                    <option value="storyteller">Hikoyachi</option>
+                    <option value="fearful">Qo‘rquv</option>
+                    <option value="sceptical">Shubhali</option>
+                  </optgroup>
+                  <optgroup label="Asosiy">
+                    <option value="warm">Iliq</option>
+                    <option value="happy">Xursand</option>
+                    <option value="calm">Sokin</option>
+                    <option value="serious">Jiddiy</option>
+                    <option value="angry">Jahldor</option>
+                    <option value="sad">Xafa</option>
+                    <option value="worried">Xavotirli</option>
+                    <option value="laughs">Kulib</option>
+                    <option value="neutral">Neytral</option>
                   </optgroup>
                 </select>
                 <span

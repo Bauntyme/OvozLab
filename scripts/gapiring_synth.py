@@ -97,11 +97,11 @@ def _build_kwargs(payload: dict) -> dict:
     return kwargs
 
 
-def _save_fast_wav(tts, out_path: Path, text: str, kwargs: dict) -> float:
+def _save_fast_wav(tts, out_path: Path, text: str, kwargs: dict, pause_sec: float = 0.25) -> float:
     """
     mimi_decoder ONNX chaqiruvlarini chunk_frames=3 o'rniga 16 bilan bajaradi:
     audio sifati 100% bir xil (dstate uzluksiz saqlanadi), CPU overhead esa ancha kam!
-    Agar qaysidir rejim/modelda farq bo'lsa, rasmiy tts.save() ga qaytadi.
+    pause_sec drama/monolog rejimida gaplar orasiga haqiqiy kino pauzasi beradi.
     """
     inner = getattr(tts, "_tts", None)
     if tts.model == "nano" or inner is None:
@@ -113,6 +113,7 @@ def _save_fast_wav(tts, out_path: Path, text: str, kwargs: dict) -> float:
             voice=kwargs["voice"],
             role=kwargs["role"],
             manner=kwargs.get("manner"),
+            pause=max(0.05, min(1.5, float(pause_sec))),
             pace=kwargs.get("pace"),
             serious=bool(kwargs.get("serious", False)),
             hesitant=bool(kwargs.get("hesitant", False)),
@@ -147,10 +148,11 @@ def _synthesize_with(tts, payload: dict, out_path: Path) -> dict:
     _set_normalize(tts, normalize)
 
     kwargs = _build_kwargs(payload)
+    pause_sec = float(payload.get("pauseSec") or 0.25)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     try:
-        dur = _save_fast_wav(tts, out_path, text, kwargs)
+        dur = _save_fast_wav(tts, out_path, text, kwargs, pause_sec=pause_sec)
     except Exception:
         dur = float(tts.save(str(out_path), text, **kwargs))
     gen_ms = round((time.perf_counter() - t0) * 1000)

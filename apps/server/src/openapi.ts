@@ -78,7 +78,9 @@ export function buildOpenApiSpec(baseUrl: string) {
                     voiceId: { type: "string", default: "gp-m1-news", description: "ID, ovoz ismi yoki katalog aliasi. Gapiring v2 (24/7 CPU): gp-m1-news (Akmal), gp-m1-book (Temur), gp-m1-article (Javohir), gp-f1-news (Laylo), 'gapiring', 'gapiring-female'. Navoiy GPU: hf-nilufar (Nilufar), hf-sevara (Sevara), hf-davron (Davron), hf-umid (Umid), 'navoiy', 'navoiy-male'." },
                     provider: { type: "string", enum: ["auto", "gapiring", "hf_space", "elevenlabs"], default: "auto", description: "Tavsiya: 'auto' — ovoz katalogiga qarab qat'iy o'z dvigateli tanlanadi: gapiring (24/7 CPU), hf_space (Navoiy GPU)." },
                     model: { type: "string", description: "ElevenLabs uchun: eleven_v4, eleven_v4_turbo, eleven_v3, eleven_flash_v2_5" },
-                    emotion: { type: "string", enum: ["neutral", "warm", "happy", "calm", "sad", "serious", "whisper", "excited", "surprised"] },
+                    emotion: { type: "string", description: "Drama: drama, suspense, heartbroken, heroic, monologue, romantic, storyteller, fearful, sceptical. Asosiy: warm, happy, calm, serious, empathetic, persuasive, excited, whisper, neutral. Jonli: laughs, joking, curious, grateful, surprised, worried, sad, tired, confused, hurried, irritated, angry, elderly. O'zbekcha nomlar ham qabul qilinadi ('dramalik', 'kino', 'tragik')." },
+                    naturalPauses: { type: "boolean", default: false },
+                    normalizeStyle: { type: "string", enum: ["literary", "conversational"], default: "literary" },
                     speed: { type: "number", minimum: 0.7, maximum: 1.3, default: 1.0 },
                     format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
                   },
@@ -125,6 +127,44 @@ export function buildOpenApiSpec(baseUrl: string) {
             },
           },
           responses: { "200": { description: "Dialog audio havolasi, providersUsed va lineDetails" } },
+        },
+      },
+      "/api/v1/emotions": {
+        get: {
+          operationId: "listEmotions",
+          summary: "31 ta hissiyot, drama/kino rejimlari va native teglar ro'yxati",
+          responses: { "200": { description: "Hissiyotlar katalogi" } },
+        },
+      },
+      "/api/v1/tts/stream": {
+        post: {
+          operationId: "synthesizeSpeechStream",
+          summary: "O'zbekcha matndan to'g'ridan-to'g'ri audio fayl (binary stream) qaytarish",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["text"],
+                  properties: {
+                    text: { type: "string" },
+                    voiceId: { type: "string", default: "gp-m1-news" },
+                    emotion: { type: "string" },
+                    format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Audio binary stream" } },
+        },
+      },
+      "/api/v1/status/fast": {
+        get: {
+          operationId: "fastStatus",
+          summary: "Gapiring (remote/local) va Navoiy GPU tezkor holati",
+          responses: { "200": { description: "Holat JSON" } },
         },
       },
       "/api/v1/history": {
