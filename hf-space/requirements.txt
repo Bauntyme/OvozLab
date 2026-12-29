@@ -1,4 +1,5 @@
 # ZeroGPU + Gradio (torch / torchaudio oldindan o'rnatilgan — tegilmaydi!)
+setuptools<81
 gradio==5.16.0
 pydantic==2.10.6
 spaces>=0.31.0
