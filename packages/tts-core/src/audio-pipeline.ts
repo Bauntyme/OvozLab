@@ -130,7 +130,8 @@ const MASTER_EQ_STANDARD =
 const MASTER_EQ_DRAMA =
   "highpass=f=68,lowpass=f=11200,equalizer=f=170:t=q:w=1.1:g=0.9,equalizer=f=6600:t=q:w=2.0:g=-1.2";
 
-const SAFE_LIMITER = "alimiter=limit=0.92:attack=5:release=60:level=disabled";
+// Inter-sample clipping (MP3/Opus decoder 0 dBFS dan oshib "tk" zarba berishi) oldini olish uchun -1.1 dBFS ceiling + xavfsiz attack/release!
+const SAFE_LIMITER = "alimiter=limit=0.88:attack=3:release=80:level=disabled";
 
 /**
  * Bir nechta audio bo'laklarni tabiiy pauza va tiniq chiziqli (linear) mastering bilan
@@ -159,7 +160,7 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
-      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 24500, 4.5) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 22000, 4.0) : 0;
       const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60
@@ -203,7 +204,7 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
-      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 24500, 4.5) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 22000, 4.0) : 0;
       const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60

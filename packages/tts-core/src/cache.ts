@@ -18,7 +18,7 @@ export function computeCacheKey(payload: {
   normalizeText?: boolean;
 }): string {
   const normalized = JSON.stringify({
-    cv: 5, // uzbek-nlp to'liq pre-normalization: € / °C / 09:05 / karta / \ / O'zR / inglizcha brendlar
+    cv: 6, // -1.1dBFS true-peak headroom + chunk_frames=64 + OfflineAudioContext player
     t: payload.text.trim(),
     v: payload.voiceId,
     p: payload.provider,

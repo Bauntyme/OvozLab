@@ -30,7 +30,7 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 SENTINEL = "OVOZLAB_JSON:"
 HESITANT_MANNERS = ("neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing")
-FAST_CHUNK_FRAMES = max(3, min(32, int(os.getenv("GAPIRING_CHUNK_FRAMES", "16"))))
+FAST_CHUNK_FRAMES = max(3, min(128, int(os.getenv("GAPIRING_CHUNK_FRAMES", "64"))))
 
 
 def _resolve_model_name(raw) -> str:

@@ -62,13 +62,15 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
         createdUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
         setBlobUrl(createdUrl);
 
-        // Peaks hisoblash ijro boshlanib bo'lgach yengil bajariladi (main thread tiqilmaydi)
+        // Waveform peaks faqat xotirada OfflineAudioContext bilan hisoblanadi —
+        // apparat AudioContext ochilmaydi, shuning uchun ijroda "tk" / uzilish bo'lmaydi!
         const decodeTask = () => {
           if (cancelled) return;
-          const AudioCtx =
-            window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          if (!AudioCtx) return;
-          const ctx = new AudioCtx();
+          const OfflineCtx =
+            window.OfflineAudioContext ||
+            (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+          if (!OfflineCtx) return;
+          const ctx = new OfflineCtx(1, 1, 24000);
           ctx
             .decodeAudioData(buf.slice(0))
             .then((decoded) => {
@@ -90,10 +92,9 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
                 setPeaks(out.map((v) => Math.max(0.1, Math.min(1, v / maxPeak))));
               }
             })
-            .catch(() => undefined)
-            .finally(() => ctx.close().catch(() => undefined));
+            .catch(() => undefined);
         };
-        window.setTimeout(decodeTask, 80);
+        window.setTimeout(decodeTask, 120);
       })
       .catch(() => {
         if (!cancelled) {
@@ -112,7 +113,6 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
     const audio = audioRef.current;
     if (!audio || !blobUrl) return;
     audio.playbackRate = rate;
-    audio.load();
     audio
       .play()
       .then(() => setPlaying(true))

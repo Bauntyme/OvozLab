@@ -139,7 +139,7 @@ _STATE = {
 }
 
 
-def calc_gpu_duration(text: str, ref_path: str, emotion: str, speed: float) -> int:
+def calc_gpu_duration(text: str, ref_path: str, emotion: str, speed: float, voice_preset: str = "female_nilufar") -> int:
     """ZeroGPU kvotasini tejash uchun dinamik duration (soniya)."""
     length = len((text or "").strip())
     # 1-chi chaqiruvda model yuklanishiga ham yetarli bo'lishi uchun minimal 25s
@@ -606,7 +606,7 @@ _GP_DEFAULT_MODEL = os.getenv("GAPIRING_MODEL", "large").strip().lower()
 if _GP_DEFAULT_MODEL not in ("edge", "large", "nano"):
     _GP_DEFAULT_MODEL = "edge"
 _GP_THREADS = max(1, min(8, int(os.getenv("GAPIRING_THREADS", "2"))))
-_GP_CHUNK_FRAMES = max(3, min(32, int(os.getenv("GAPIRING_CHUNK_FRAMES", "16"))))
+_GP_CHUNK_FRAMES = max(3, min(128, int(os.getenv("GAPIRING_CHUNK_FRAMES", "64"))))
 _GP_HESITANT_MANNERS = ("neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing")
 
 
@@ -708,9 +708,19 @@ def gapiring_synth(payload_json: str, secret_key: str = ""):
                         chunk_frames=_GP_CHUNK_FRAMES,
                     )
                 )
-                audio = np.concatenate(chunks)
-                pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2")
+                audio = np.concatenate(chunks).astype(np.float32, copy=False)
+                # Inter-sample clipping / "tk" zarbalarining oldini olish uchun yumshoq headroom + fade
+                max_abs = float(np.max(np.abs(audio))) if audio.size else 0.0
+                if max_abs > 0.88:
+                    audio = audio * (0.88 / max_abs)
                 sr = int(tts.sample_rate)
+                n_in = min(int(sr * 0.010), audio.size // 4)
+                n_out = min(int(sr * 0.020), audio.size // 4)
+                if n_in > 1:
+                    audio[:n_in] *= np.linspace(0.0, 1.0, n_in, dtype=np.float32)
+                if n_out > 1:
+                    audio[-n_out:] *= np.linspace(1.0, 0.0, n_out, dtype=np.float32)
+                pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2")
                 with wave.open(str(out_wav), "wb") as wf:
                     wf.setnchannels(1)
                     wf.setsampwidth(2)
