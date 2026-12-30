@@ -193,7 +193,6 @@ export function StudioPage({
               format,
               autoPlace: true,
               maxMemes: 3,
-              maxMemeSec: 4.0,
             })
           : await api.synthesize({
               text,

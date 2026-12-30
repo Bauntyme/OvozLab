@@ -699,7 +699,7 @@ export function parseInlineMemeSegments(text: string): MixedSegmentInput[] {
 async function prepareMemeWav(
   mp3Buffer: Buffer,
   ffmpegPath: string,
-  maxDurationSec: number,
+  maxDurationSec: number | undefined,
   volumeDb: number
 ): Promise<{ buffer: Buffer; durationMs: number }> {
   const dir = await mkdtemp(join(tmpdir(), "ovozlab-meme-"));
@@ -707,9 +707,12 @@ async function prepareMemeWav(
   const outPath = join(dir, "meme.wav");
   try {
     await writeFile(inPath, mp3Buffer);
-    const maxSec = Math.max(0.8, Math.min(10.0, maxDurationSec || 4.0));
+    // Default = to'liq mem (kesilmaydi); xavfsizlik limiti 60s. Faqat aniq maxDurationSec berilsa kesiladi.
+    const trimSec =
+      typeof maxDurationSec === "number" && maxDurationSec > 0
+        ? Math.max(0.5, Math.min(60, maxDurationSec))
+        : 60;
     const safeVol = Math.max(-12, Math.min(3, volumeDb || -2.5));
-    const fadeOutSt = Math.max(0.2, maxSec - 0.12).toFixed(3);
     await execFileAsync(
       ffmpegPath,
       [
@@ -722,9 +725,9 @@ async function prepareMemeWav(
         "-i",
         inPath,
         "-t",
-        maxSec.toFixed(2),
+        trimSec.toFixed(2),
         "-af",
-        `afade=t=in:st=0:d=0.012,afade=t=out:st=${fadeOutSt}:d=0.12,volume=${safeVol}dB,alimiter=limit=0.82:attack=3:release=80:level=disabled`,
+        `afade=t=in:st=0:d=0.012,areverse,afade=t=in:st=0:d=0.04,areverse,volume=${safeVol}dB,alimiter=limit=0.82:attack=3:release=80:level=disabled`,
         "-ar",
         "24000",
         "-ac",
@@ -861,7 +864,7 @@ export async function synthesizeWithMemes(params: {
       const memeWav = await prepareMemeWav(
         mp3Buf,
         ffmpegPath,
-        seg.maxDurationSec ?? params.maxMemeSec ?? 4.0,
+        seg.maxDurationSec ?? params.maxMemeSec,
         params.memeVolumeDb ?? -2.5
       );
       usedMemes.push({

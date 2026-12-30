@@ -788,7 +788,7 @@ export function createOvozLabMcpServer(
             query: z.string().optional().describe("type='meme' bo'lganda aniq mem nomi ('Dexter meme', 'vine boom', 'bruh') yoki 'auto' / 'shok' / 'kulgi' / 'fail' / 'sad' / 'drama'"),
             voiceId: z.string().optional().describe("type='speech' uchun ixtiyoriy ovoz ID"),
             emotion: z.string().optional().describe("type='speech' uchun ixtiyoriy hissiyot"),
-            maxDurationSec: z.number().min(0.8).max(10).optional().describe("type='meme' uchun maksimal uzunlik (sekund)"),
+            maxDurationSec: z.number().min(0.5).max(60).optional().describe("type='meme' uchun ixtiyoriy maksimal uzunlik (sekund). Berilmasa mem TO'LIQ olinadi!"),
             pauseAfterMs: z.number().int().min(0).max(2000).optional().describe("Keyingi bo'lakgacha pauza (ms)"),
           })
         )
@@ -807,7 +807,7 @@ export function createOvozLabMcpServer(
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       autoPlace: z.boolean().optional().default(false).describe("true bo'lsa va text ichida [mem: ...] bo'lmasa, mos joylarga avtomatik mem qo'yadi."),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
-      maxMemeSec: z.number().min(0.8).max(10).optional().default(4.0),
+      maxMemeSec: z.number().min(0.5).max(60).optional().describe("Ixtiyoriy: memni kesish chegarasi (sekund). Berilmasa mem TO'LIQ olinadi (60s gacha)."),
       region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
     },
     async (args) => {

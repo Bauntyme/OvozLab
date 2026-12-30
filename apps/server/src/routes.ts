@@ -702,7 +702,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
             z.object({
               type: z.literal("meme"),
               query: z.string().min(1),
-              maxDurationSec: z.number().min(0.8).max(10).optional(),
+              maxDurationSec: z.number().min(0.5).max(60).optional(),
               pauseAfterMs: z.number().int().min(0).max(2000).optional(),
             }),
           ])
@@ -717,7 +717,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       autoPlace: z.boolean().optional().default(false),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
-      maxMemeSec: z.number().min(0.8).max(10).optional().default(4.0),
+      maxMemeSec: z.number().min(0.5).max(60).optional(),
       region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
     });
     const parsed = schema.safeParse(req.body);

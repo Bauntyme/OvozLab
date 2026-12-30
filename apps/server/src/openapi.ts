@@ -226,7 +226,7 @@ export function buildOpenApiSpec(baseUrl: string) {
                     emotion: { type: "string" },
                     autoPlace: { type: "boolean", default: false },
                     maxMemes: { type: "integer", default: 3 },
-                    maxMemeSec: { type: "number", default: 4.0 },
+                    maxMemeSec: { type: "number", description: "Berilmasa mem to'liq olinadi (60s gacha)." },
                     format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
                   },
                 },
