@@ -71,7 +71,7 @@ export interface GenerationItem {
   createdAt: string;
 }
 
-export type MemeRegion = "us" | "ru" | "all" | "tr" | "uk";
+export type MemeRegion = "ovozlab" | "us" | "ru" | "all" | "tr" | "uk";
 
 export interface MemeMoodMeta {
   id: string;
@@ -88,7 +88,8 @@ export interface MemeItem {
   color: string;
   region: MemeRegion;
   moods: string[];
-  source: "myinstants";
+  source: "ovozlab_original_sfx" | "third_party_sfx_catalog";
+  license?: string;
 }
 
 export interface MemeListResponse {
@@ -99,7 +100,7 @@ export interface MemeListResponse {
   query: string;
   mood?: string;
   hasMore: boolean;
-  source: "myinstants";
+  source: "ovozlab_original_sfx" | "mixed" | "third_party_sfx_catalog";
   sourceUrl: string;
 }
 

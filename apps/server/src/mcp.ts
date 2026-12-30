@@ -186,6 +186,8 @@ export async function runAndPersistSynthesis(params: {
         moods: m.moods,
         durationMs: m.durationMs,
         autoSelected: m.autoSelected,
+        source: m.source,
+        license: m.license,
       })) as unknown as UsedMemeInfo[],
     };
   }
@@ -330,7 +332,7 @@ export function createOvozLabMcpServer(
   const server = new McpServer(
     {
       name: "ovozlab-uzbek-tts",
-      version: "1.3.0",
+      version: "1.4.0",
     },
     {
       instructions: [
@@ -360,7 +362,8 @@ export function createOvozLabMcpServer(
         "- Agar foydalanuvchi 'o'zing mem qo'y mos joyiga' / 'mos memlar bilan qil' desa → suggest_memes_for_text bilan matn uchun eng mos memlarni toping YOKI synthesize_with_memes tool'ini autoPlace=true (yoki matn ichiga [mem: shock], [mem: kulgi], [mem: fail], [mem: sad], [mem: drama], [mem: auto] qo'yib) chaqiring! Odatda qisqa video uchun 1–3 ta eng mos mem yetarli — har gapga qo'yib yubormang.",
         "- Video/ovoz senariysida istalgan joyga memni qo'shish uchun synthesize_with_memes segments massividan foydalaning: [{type:'speech', text:'...', voiceId:'gp-m1-news'}, {type:'meme', query:'vine boom'}, {type:'speech', text:'...'}].",
         "- Shuningdek oddiy synthesize_speech ichida ham [mem: Dexter meme] yoki [mem: auto] teglar ishlaydi.",
-        "- MUHIM (HALOL MANBA VA MONTAJ): Katalogdagi mem ovozlari uchinchi tomon effektlaridir — mualliflik huquqi OvozLab'ga tegishli deb hech qachon da'vo qilmang (foydalanuvchi ulardan foydalanish huquqiga o'zi javobgar).",
+        "- OVOZLAB ORIGINAL SFX (100% OVOZLAB'NIKI, CC0 / ROYALTY-FREE, OFFLAYN): Whoosh (ovz-whoosh), Whoosh Fast (ovz-whoosh-fast), Cinematic Boom (ovz-boom), Suspense Riser (ovz-riser), Clean Pop (ovz-pop), Bell Ding (ovz-ding), Success Chime (ovz-chime), Digital Glitch (ovz-glitch), Punchy Thud (ovz-thud), Wrong Buzzer (ovz-fail-buzz), Sad Wah-Wah (ovz-sad-horn), Heartbeat (ovz-heartbeat), Alert Beep (ovz-alarm), UI Click (ovz-click), Camera Shutter (ovz-shutter). Bular to'liq OvozLab'ning o'zi yaratgan (source='ovozlab_original_sfx', license='CC0 / OvozLab Original') — mualliflik huquqi muammosiz!",
+        "- Boshqa mashhur uchinchi tomon mem ovozlari ('Dexter meme', 'vine boom', 'bruh', 'sad violin') ham search_memes da bor, lekin ular source='third_party_sfx_catalog' — ular uchun OvozLab mualliflik huquqiga egalik qilmaydi, buni halol ayting!",
         "- Ko'p memli video uchun (masalan 3.2s da vine boom, 11.5s da bruh, 24.4s da boshqa mem): `build_meme_timeline` tool'ini 1 MARTA chaqirib, barcha memlarni aniq taym-kodga (`startSec`) qo'yilgan BITTA `00:00` sinxron MP3 trek qilib bering — foydalanuvchi 10 ta faylni bittalab yuklab yurmaydi, 1 ta fayl yuklab videoga tashlaydi!",
         "- Oddiy ovoz + mem birlashtirish uchun `synthesize_with_memes` (yoki `synthesize_speech` ichida `[mem: ...]`) tool'ini chaqiring va qaytgan `audioUrl` havolasini foydalanuvchiga bering.",
         "- Agar foydalanuvchi yuklagan videoga memni aynan ChatGPT ichidagi muhitda qo'yish kerak bo'lsa va sandbox internetga chiqa olmasa, bitta tayyor `build_meme_timeline` (barcha taym-kodlar bilan bitta MP3) havolasini berib, foydalanuvchiga shu 1 ta faylni chatga tashlash yoki CapCut/Premiere'da 00:00 dan qo'yish yetarli ekanini qisqa tushuntiring.",
@@ -726,7 +729,7 @@ export function createOvozLabMcpServer(
     "OvozLab Memlar katalogidan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('dexter', 'vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi. Memni audio qilib olish yoki nutqqa qo'shish uchun tashqi saytga kirmang — qaytgan inlineTag ni synthesize_with_memes ga bering (server o'zi yuklab birlashtiradi).",
     {
       query: z.string().optional().describe("Aniq mem nomi yoki kalit so'z (masalan: 'vine boom', 'bruh', 'sad violin'). Bo'sh bo'lsa trend ro'yxati."),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
       mood: z
         .enum(["shock", "laugh", "fail", "sad", "victory", "drama", "suspense", "cringe", "angry", "effect"])
         .optional(),
@@ -741,8 +744,8 @@ export function createOvozLabMcpServer(
             type: "text",
             text: JSON.stringify(
               {
-                source: "third_party_sfx_catalog",
-                copyrightNote: "Katalogdagi mem/ovoz effektlari uchinchi tomon mualliflariga tegishli; OvozLab ularga egalik qilmaydi.",
+                source: res.source,
+                licenseNote: "source='ovozlab_original_sfx' bo'lgan effektlar 100% OvozLab'ning o'zi (CC0 / royalty-free). source='third_party_sfx_catalog' uchinchi tomon effektlari bo'lib, OvozLab ularga egalik qilmaydi.",
                 region: res.region,
                 page: res.page,
                 hasMore: res.hasMore,
@@ -751,6 +754,8 @@ export function createOvozLabMcpServer(
                 items: res.items.map((it) => ({
                   id: it.slug,
                   title: it.title,
+                  source: it.source,
+                  license: it.license,
                   moods: it.moods,
                   inlineTag: `[mem: ${it.title}]`,
                 })),
@@ -770,7 +775,7 @@ export function createOvozLabMcpServer(
     {
       text: z.string().min(1).max(10000),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     },
     async ({ text, maxMemes, region }) => {
       const suggestions = await suggestMemesForText(text, maxMemes, region);
@@ -832,7 +837,7 @@ export function createOvozLabMcpServer(
       autoPlace: z.boolean().optional().default(false).describe("true bo'lsa va text ichida [mem: ...] bo'lmasa, mos joylarga avtomatik mem qo'yadi."),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
       maxMemeSec: z.number().min(0.5).max(60).optional().describe("Ixtiyoriy: memni kesish chegarasi (sekund). Berilmasa mem TO'LIQ olinadi (60s gacha)."),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     },
     async (args) => {
       const [voices, rules] = await Promise.all([
@@ -949,6 +954,8 @@ export function createOvozLabMcpServer(
                 usedMemes: mixed.usedMemes.map((m) => ({
                   query: m.query,
                   title: m.title,
+                  source: m.source,
+                  license: m.license,
                   moods: m.moods,
                   durationSec: Math.round(m.durationMs / 100) / 10,
                   autoSelected: m.autoSelected,
@@ -986,7 +993,7 @@ export function createOvozLabMcpServer(
         .describe("Taym-kodli mem/nutq hodisalari ro'yxati."),
       totalDurationSec: z.number().min(1).max(300).optional().describe("Videoning umumiy uzunligi (sekund). Berilmasa oxirgi mem tugaguncha."),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     },
     async (args) => {
       const [voices, rules] = await Promise.all([
@@ -1061,6 +1068,8 @@ export function createOvozLabMcpServer(
                   startSec: p.startSec,
                   type: p.type,
                   title: p.title,
+                  source: p.source,
+                  license: p.license,
                   durationSec: Math.round(p.durationMs / 100) / 10,
                   autoSelected: p.autoSelected,
                 })),

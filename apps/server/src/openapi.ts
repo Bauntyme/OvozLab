@@ -216,7 +216,7 @@ export function buildOpenApiSpec(baseUrl: string) {
           summary: "OvozLab Memlar katalogidan ovozli memlarni qidirish va ko'rish",
           parameters: [
             { name: "q", in: "query", schema: { type: "string" } },
-            { name: "region", in: "query", schema: { type: "string", enum: ["us", "ru", "all", "tr", "uk"], default: "us" } },
+            { name: "region", in: "query", schema: { type: "string", enum: ["ovozlab", "us", "ru", "all", "tr", "uk"], default: "ovozlab" } },
             { name: "mood", in: "query", schema: { type: "string" } },
             { name: "page", in: "query", schema: { type: "integer", default: 1 } },
           ],

@@ -24,6 +24,7 @@ interface MemesPageProps {
 }
 
 const REGIONS: Array<{ id: MemeRegion; label: string }> = [
+  { id: "ovozlab", label: "OvozLab" },
   { id: "us", label: "US Trend" },
   { id: "ru", label: "RU" },
   { id: "all", label: "Global" },
@@ -32,16 +33,16 @@ const REGIONS: Array<{ id: MemeRegion; label: string }> = [
 ];
 
 const QUICK_SEARCHES = [
+  "whoosh",
+  "boom",
+  "riser",
+  "pop",
+  "ding",
+  "glitch",
   "vine boom",
   "bruh",
+  "dexter",
   "sad violin",
-  "emotional damage",
-  "metal pipe",
-  "dun dun dun",
-  "fahh",
-  "mlg airhorn",
-  "cricket",
-  "risitas",
 ];
 
 function memeProxyUrl(soundUrl: string, title: string, download = false): string {
@@ -440,6 +441,11 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
                       {item.title}
                     </h3>
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      {item.source === "ovozlab_original_sfx" && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9.5px] font-mono text-emerald-300">
+                          OvozLab · CC0
+                        </span>
+                      )}
                       {primaryMood && (
                         <span className="px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.06] text-[10px] font-mono text-zinc-400">
                           {moodLabelMap.get(primaryMood) || primaryMood}

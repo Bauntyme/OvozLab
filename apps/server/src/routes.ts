@@ -35,7 +35,7 @@ import {
   fetchMemeMp3Buffer,
   hasMemeTags,
   injectAutoMemesIntoText,
-  isValidMyInstantsSoundUrl,
+  isValidMemeAudioUrl,
   parseInlineMemeSegments,
   suggestMemesForText,
   synthesizeWithMemes,
@@ -621,7 +621,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
     const schema = z.object({
       text: z.string().min(1).max(15000),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -645,12 +645,12 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   // Brauzerda CORS/hotlink muammosiz va SSRF xavfisiz MP3 preview & download proxy
   app.get("/api/v1/memes/audio", authMw, async (req: Request, res: Response) => {
     const url = typeof req.query.url === "string" ? req.query.url.trim() : "";
-    if (!isValidMyInstantsSoundUrl(url)) {
+    if (!isValidMemeAudioUrl(url)) {
       res.status(400).json({ error: "Noto‘g‘ri mem manzili." });
       return;
     }
     try {
-      const buf = await fetchMemeMp3Buffer(url);
+      const buf = await fetchMemeMp3Buffer(url, appConfig.provider.ffmpegPath || "ffmpeg");
       res.setHeader("Content-Type", "audio/mpeg");
       res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Cache-Control", "public, max-age=86400");
@@ -719,7 +719,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       autoPlace: z.boolean().optional().default(false),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
       maxMemeSec: z.number().min(0.5).max(60).optional(),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -844,7 +844,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         .max(25),
       totalDurationSec: z.number().min(1).max(300).optional(),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
-      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      region: z.enum(["ovozlab", "us", "ru", "all", "tr", "uk"]).optional().default("us"),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {

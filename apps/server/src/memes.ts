@@ -15,6 +15,13 @@ import {
   type VoiceInfo,
 } from "@ovozlab/tts-core";
 import { DRAMA_EMOTIONS, type EmotionKey, type PronunciationRule } from "@ovozlab/uzbek-nlp";
+import {
+  findOvozLabSfx,
+  renderOvozLabSfxMp3,
+  renderOvozLabSfxWav,
+  searchOvozLabSfx,
+  type OvozLabSfxSpec,
+} from "./sfx-pack.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,7 +37,7 @@ const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_AUDIO_CACHE_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_CACHE_ITEMS = 32;
 
-export type MemeRegion = "us" | "ru" | "all" | "tr" | "uk";
+export type MemeRegion = "ovozlab" | "us" | "ru" | "all" | "tr" | "uk";
 export type MemeMoodId =
   | "shock"
   | "laugh"
@@ -61,7 +68,8 @@ export interface MemeItem {
   color: string;
   region: MemeRegion;
   moods: MemeMoodId[];
-  source: "myinstants";
+  source: "ovozlab_original_sfx" | "third_party_sfx_catalog";
+  license?: string;
 }
 
 export interface UsedMemeInfo {
@@ -74,6 +82,8 @@ export interface UsedMemeInfo {
   positionIndex: number;
   durationMs: number;
   autoSelected: boolean;
+  source?: "ovozlab_original_sfx" | "third_party_sfx_catalog";
+  license?: string;
 }
 
 export interface MemeListResponse {
@@ -83,7 +93,7 @@ export interface MemeListResponse {
   query: string;
   mood?: MemeMoodId;
   hasMore: boolean;
-  source: "myinstants";
+  source: "ovozlab_original_sfx" | "mixed" | "third_party_sfx_catalog";
   sourceUrl: string;
 }
 
@@ -190,9 +200,32 @@ export function isValidMyInstantsSoundUrl(raw: string): boolean {
   }
 }
 
+export function isValidOvozLabSfxUrl(raw: string): boolean {
+  return /^ovozlab:\/\/ovz-[a-z0-9-]+$/i.test(raw.trim());
+}
+
+export function isValidMemeAudioUrl(raw: string): boolean {
+  return isValidOvozLabSfxUrl(raw) || isValidMyInstantsSoundUrl(raw);
+}
+
+function sfxToMemeItem(spec: OvozLabSfxSpec): MemeItem {
+  return {
+    id: spec.id,
+    slug: spec.slug,
+    title: spec.title,
+    soundUrl: `ovozlab://${spec.id}`,
+    pageUrl: "",
+    color: spec.color,
+    region: "ovozlab",
+    moods: spec.moods,
+    source: "ovozlab_original_sfx",
+    license: "CC0 / OvozLab Original",
+  };
+}
+
 export function normalizeMemeRegion(raw?: string): MemeRegion {
   const v = (raw || "us").trim().toLowerCase();
-  if (v === "ru" || v === "all" || v === "tr" || v === "uk" || v === "us") return v;
+  if (v === "ovozlab" || v === "ru" || v === "all" || v === "tr" || v === "uk" || v === "us") return v;
   return "us";
 }
 
@@ -294,7 +327,7 @@ export function parseMyInstantsHtml(html: string, region: MemeRegion): MemeItem[
       color,
       region,
       moods: classifyMoodsFromTitle(title, slug),
-      source: "myinstants",
+      source: "third_party_sfx_catalog",
     });
   }
 
@@ -352,6 +385,23 @@ export async function browseOrSearchMemes(params: {
   const page = Math.max(1, Math.min(30, Math.floor(params.page || 1)));
   const rawQuery = (params.query || "").trim();
   const mood = resolveMemeMood(params.mood);
+
+  // 1) Faqat OvozLab Original SFX katalogi (100% o'zimizniki, CC0, oflayn tezkor!)
+  if (region === "ovozlab") {
+    const matched = searchOvozLabSfx(rawQuery, mood).map(sfxToMemeItem);
+    const limit = params.limit ? Math.max(1, Math.min(100, params.limit)) : matched.length;
+    return {
+      items: matched.slice(0, limit),
+      region: "ovozlab",
+      page: 1,
+      query: rawQuery,
+      mood,
+      hasMore: false,
+      source: "ovozlab_original_sfx",
+      sourceUrl: "",
+    };
+  }
+
   const moodMeta = mood ? MOOD_BY_ID.get(mood) : undefined;
   const effectiveQuery = rawQuery || (moodMeta ? moodMeta.queries[0] : "");
   const cacheKey = `${region}|${page}|${effectiveQuery.toLowerCase()}|${mood || ""}`;
@@ -365,6 +415,15 @@ export async function browseOrSearchMemes(params: {
   const sourceUrl = buildMyInstantsUrl(region, page, effectiveQuery);
   const html = await fetchHtml(sourceUrl);
   let items = parseMyInstantsHtml(html, region);
+
+  // Qidiruv yoki mood bo'yicha mos OvozLab Original SFX larni tepaga qo'shamiz (1-sahifada)
+  if (page === 1 && (rawQuery || mood)) {
+    const originals = searchOvozLabSfx(rawQuery, mood).map(sfxToMemeItem);
+    if (originals.length > 0) {
+      const seenSlugs = new Set(originals.map((o) => o.slug));
+      items = [...originals, ...items.filter((x) => !seenSlugs.has(x.slug))];
+    }
+  }
 
   // Mood tanlanganda, 1-query kam qaytarsa boshqa kalit so'zlardan ham to'ldiramiz
   if (!rawQuery && moodMeta && page === 1 && items.length < 12) {
@@ -385,6 +444,7 @@ export async function browseOrSearchMemes(params: {
   }
 
   const hasMore = /rel="next"|page=\d+[^>]*>\s*(?:Следующая|Next|»)/i.test(html) || items.length >= 30;
+  const hasOriginals = items.some((x) => x.source === "ovozlab_original_sfx");
   const data: MemeListResponse = {
     items,
     region,
@@ -392,7 +452,7 @@ export async function browseOrSearchMemes(params: {
     query: rawQuery,
     mood,
     hasMore,
-    source: "myinstants",
+    source: hasOriginals ? "mixed" : "third_party_sfx_catalog",
     sourceUrl,
   };
 
@@ -438,6 +498,18 @@ export async function resolveMemeForQuery(
   const region = normalizeMemeRegion(options?.region);
   const autoIdx = options?.autoIndex ?? 0;
 
+  // 0) Avval OvozLab Original SFX (100% o'zimizniki, CC0, oflayn tezkor: whoosh, boom, riser, pop, ding...)
+  if (isValidOvozLabSfxUrl(trimmed)) {
+    const id = trimmed.replace(/^ovozlab:\/\//i, "");
+    const spec = findOvozLabSfx(id);
+    if (!spec) throw new Error(`OvozLab SFX topilmadi: ${id}`);
+    return { item: sfxToMemeItem(spec), autoSelected: false };
+  }
+  const ovzMatch = findOvozLabSfx(trimmed);
+  if (ovzMatch) {
+    return { item: sfxToMemeItem(ovzMatch), autoSelected: false };
+  }
+
   // 1) To'g'ridan-to'g'ri MyInstants MP3 URL
   if (isValidMyInstantsSoundUrl(trimmed)) {
     const slug = trimmed.split("/").pop()?.replace(/\.mp3$/i, "") || "meme";
@@ -451,7 +523,7 @@ export async function resolveMemeForQuery(
         color: "#E85D2F",
         region,
         moods: classifyMoodsFromTitle(slug, slug),
-        source: "myinstants",
+        source: "third_party_sfx_catalog",
       },
       autoSelected: false,
     };
@@ -604,9 +676,15 @@ export async function injectAutoMemesIntoText(
   return { text: rebuilt, injected: suggestions };
 }
 
-export async function fetchMemeMp3Buffer(soundUrl: string): Promise<Buffer> {
+export async function fetchMemeMp3Buffer(soundUrl: string, ffmpegPath = "ffmpeg"): Promise<Buffer> {
+  if (isValidOvozLabSfxUrl(soundUrl)) {
+    const id = soundUrl.replace(/^ovozlab:\/\//i, "");
+    const spec = findOvozLabSfx(id);
+    if (!spec) throw new Error(`OvozLab SFX topilmadi: ${id}`);
+    return renderOvozLabSfxMp3(spec, ffmpegPath);
+  }
   if (!isValidMyInstantsSoundUrl(soundUrl)) {
-    throw new Error("Faqat myinstants.com/media/sounds/ manzillariga ruxsat beriladi.");
+    throw new Error("Noto‘g‘ri mem manzili.");
   }
 
   const cached = audioCache.get(soundUrl);
@@ -860,13 +938,20 @@ export async function synthesizeWithMemes(params: {
         usedSlugs,
       });
       usedSlugs.add(item.slug);
-      const mp3Buf = await fetchMemeMp3Buffer(item.soundUrl);
-      const memeWav = await prepareMemeWav(
-        mp3Buf,
-        ffmpegPath,
-        seg.maxDurationSec ?? params.maxMemeSec,
-        params.memeVolumeDb ?? -2.5
-      );
+      let memeWav: { buffer: Buffer; durationMs: number };
+      if (isValidOvozLabSfxUrl(item.soundUrl)) {
+        const spec = findOvozLabSfx(item.id);
+        if (!spec) throw new Error(`OvozLab SFX topilmadi: ${item.id}`);
+        memeWav = await renderOvozLabSfxWav(spec, ffmpegPath);
+      } else {
+        const mp3Buf = await fetchMemeMp3Buffer(item.soundUrl, ffmpegPath);
+        memeWav = await prepareMemeWav(
+          mp3Buf,
+          ffmpegPath,
+          seg.maxDurationSec ?? params.maxMemeSec,
+          params.memeVolumeDb ?? -2.5
+        );
+      }
       usedMemes.push({
         query: seg.query,
         title: item.title,
@@ -877,6 +962,8 @@ export async function synthesizeWithMemes(params: {
         positionIndex: i,
         durationMs: memeWav.durationMs,
         autoSelected,
+        source: item.source,
+        license: item.license,
       });
       textParts.push(`[mem: ${item.title}]`);
       audioSegments.push({ buffer: memeWav.buffer, ext: "wav", pauseAfterMs });
@@ -937,6 +1024,8 @@ export interface PlacedTimelineEvent {
   title: string;
   durationMs: number;
   autoSelected?: boolean;
+  source?: "ovozlab_original_sfx" | "third_party_sfx_catalog" | "ovozlab_tts";
+  license?: string;
 }
 
 export interface BuildMemeTimelineResult {
@@ -1014,6 +1103,7 @@ export async function buildMemeTimeline(params: {
           type: "speech",
           title: txt.slice(0, 60),
           durationMs: part.durationMs,
+          source: "ovozlab_tts",
         });
       } else {
         const q = (ev.query || ev.text || "").trim();
@@ -1024,13 +1114,20 @@ export async function buildMemeTimeline(params: {
           usedSlugs,
         });
         usedSlugs.add(item.slug);
-        const mp3Buf = await fetchMemeMp3Buffer(item.soundUrl);
-        const wav = await prepareMemeWav(
-          mp3Buf,
-          ffmpegPath,
-          ev.maxDurationSec,
-          ev.volumeDb ?? -1.5
-        );
+        let wav: { buffer: Buffer; durationMs: number };
+        if (isValidOvozLabSfxUrl(item.soundUrl)) {
+          const spec = findOvozLabSfx(item.id);
+          if (!spec) throw new Error(`OvozLab SFX topilmadi: ${item.id}`);
+          wav = await renderOvozLabSfxWav(spec, ffmpegPath);
+        } else {
+          const mp3Buf = await fetchMemeMp3Buffer(item.soundUrl, ffmpegPath);
+          wav = await prepareMemeWav(
+            mp3Buf,
+            ffmpegPath,
+            ev.maxDurationSec,
+            ev.volumeDb ?? -1.5
+          );
+        }
         await writeFile(segPath, wav.buffer);
         prepared.push({ path: segPath, delayMs });
         maxEndMs = Math.max(maxEndMs, delayMs + wav.durationMs);
@@ -1040,6 +1137,8 @@ export async function buildMemeTimeline(params: {
           title: item.title,
           durationMs: wav.durationMs,
           autoSelected,
+          source: item.source,
+          license: item.license,
         });
       }
     }

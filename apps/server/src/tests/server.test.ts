@@ -3,12 +3,17 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../index.js";
 import {
+  browseOrSearchMemes,
   hasMemeTags,
+  isValidMemeAudioUrl,
   isValidMyInstantsSoundUrl,
+  isValidOvozLabSfxUrl,
   parseInlineMemeSegments,
   parseMyInstantsHtml,
+  resolveMemeForQuery,
   resolveMemeMood,
 } from "../memes.js";
+import { OVOZLAB_ORIGINAL_SFX, findOvozLabSfx } from "../sfx-pack.js";
 
 describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
   it("serves health, OpenAPI 3.1, OAuth metadata, and protects /mcp", async () => {
@@ -262,5 +267,36 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
       { type: "meme", query: "auto", pauseAfterMs: 160 },
       { type: "speech", text: "Tayyor.", pauseAfterMs: 0 },
     ]);
+  });
+
+  it("serves built-in OvozLab Original CC0 SFX offline with honest source labels", async () => {
+    expect(OVOZLAB_ORIGINAL_SFX).toHaveLength(15);
+    expect(findOvozLabSfx("whoosh")?.id).toBe("ovz-whoosh");
+    expect(findOvozLabSfx("boom")?.id).toBe("ovz-boom");
+    expect(isValidOvozLabSfxUrl("ovozlab://ovz-whoosh")).toBe(true);
+    expect(isValidOvozLabSfxUrl("ovozlab://evil")).toBe(false);
+    expect(isValidMemeAudioUrl("ovozlab://ovz-ding")).toBe(true);
+    expect(isValidMemeAudioUrl("https://evil.com/x.mp3")).toBe(false);
+
+    const list = await browseOrSearchMemes({ region: "ovozlab" });
+    expect(list.source).toBe("ovozlab_original_sfx");
+    expect(list.items).toHaveLength(15);
+    expect(list.items[0]).toMatchObject({
+      source: "ovozlab_original_sfx",
+      license: "CC0 / OvozLab Original",
+      region: "ovozlab",
+    });
+
+    const filtered = await browseOrSearchMemes({ query: "Whoosh", region: "ovozlab" });
+    expect(filtered.items.map((i) => i.id)).toContain("ovz-whoosh");
+
+    const resolved = await resolveMemeForQuery("Whoosh");
+    expect(resolved.autoSelected).toBe(false);
+    expect(resolved.item).toMatchObject({
+      id: "ovz-whoosh",
+      soundUrl: "ovozlab://ovz-whoosh",
+      source: "ovozlab_original_sfx",
+      license: "CC0 / OvozLab Original",
+    });
   });
 });
