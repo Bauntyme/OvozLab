@@ -52,11 +52,11 @@ function formatArgsForOutput(format: AudioFormat): string[] {
     return ["-c:a", "pcm_s16le", "-ar", "24000", "-ac", "1"];
   }
   if (format === "ogg") {
-    // Telegram ovozli xabar uchun optimal Opus format (48kHz = 2x24kHz butun nisbat!)
-    return ["-c:a", "libopus", "-b:a", "64k", "-ar", "48000", "-ac", "1"];
+    // Telegram ovozli xabar uchun tiniq Opus (96k mono 48kHz = 2x24kHz butun nisbat!)
+    return ["-c:a", "libopus", "-b:a", "96k", "-ar", "48000", "-ac", "1"];
   }
-  // 48kHz = 2x24kHz butun nisbat (44.1kHz kasr resampling g'alati tovush bermasligi uchun!)
-  return ["-c:a", "libmp3lame", "-b:a", "192k", "-ar", "48000", "-ac", "1"];
+  // 48kHz = 2x24kHz butun nisbat; compression_level 0 = LAME eng aniq psixoakustik sifat
+  return ["-c:a", "libmp3lame", "-b:a", "192k", "-compression_level", "0", "-ar", "48000", "-ac", "1"];
 }
 
 /**
@@ -122,13 +122,14 @@ export function computeSafeLinearGainDb(buffer: Buffer, targetPeak = 26500, maxB
 
 export type MasteringProfile = "standard" | "drama";
 
-// Tiniq studiya mastering: acompressor va pumping loudnorm OLIB TASHLANDI!
+// Tiniq studiya mastering (chiziqli EQ — kompressor/loudnorm siz!):
+// 310Hz loyqa bosimni yengil tozalaydi, 3.3kHz nutq ravonligini ochadi, 6.8kHz "sss" keskinligini yumshatadi.
 // MUHIM: volume gain HAR DOIM alimiter'dan OLDIN qo'yiladi (aks holda clipping / "drlash" chiqadi!).
 const MASTER_EQ_STANDARD =
-  "highpass=f=75,lowpass=f=11200,equalizer=f=220:t=q:w=1.2:g=0.4,equalizer=f=6800:t=q:w=2.0:g=-1.2";
+  "highpass=f=85,lowpass=f=11500,equalizer=f=310:t=q:w=1.1:g=-1.6,equalizer=f=3300:t=q:w=1.0:g=2.0,equalizer=f=6800:t=q:w=2.2:g=-1.2";
 
 const MASTER_EQ_DRAMA =
-  "highpass=f=68,lowpass=f=11200,equalizer=f=170:t=q:w=1.1:g=0.9,equalizer=f=6600:t=q:w=2.0:g=-1.2";
+  "highpass=f=78,lowpass=f=11500,equalizer=f=160:t=q:w=1.1:g=0.4,equalizer=f=320:t=q:w=1.1:g=-1.4,equalizer=f=3200:t=q:w=1.0:g=1.8,equalizer=f=6800:t=q:w=2.2:g=-1.2";
 
 // Inter-sample clipping (MP3/Opus decoder 0 dBFS dan oshib "tk" zarba berishi) oldini olish uchun -1.1 dBFS ceiling + xavfsiz attack/release!
 const SAFE_LIMITER = "alimiter=limit=0.88:attack=3:release=80:level=disabled";
