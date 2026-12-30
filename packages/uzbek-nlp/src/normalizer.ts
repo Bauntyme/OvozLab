@@ -28,6 +28,8 @@ export const DEFAULT_UZBEK_RULES: PronunciationRule[] = [
   { pattern: "prof.", replacement: "professor" },
   { pattern: "akad.", replacement: "akademik" },
   { pattern: "dr.", replacement: "doktor" },
+  { pattern: "tel.", replacement: "telefon" },
+  { pattern: "m.f.y.", replacement: "mahalla fuqarolar yig\u2018ini" },
   { pattern: "t.y.", replacement: "tug\u2018ilgan yili" },
   { pattern: "AI", replacement: "ey ay", caseSensitive: true },
   { pattern: "API", replacement: "ey pi ay", caseSensitive: true },
@@ -36,6 +38,9 @@ export const DEFAULT_UZBEK_RULES: PronunciationRule[] = [
   { pattern: "IT", replacement: "ay ti", caseSensitive: true },
   { pattern: "QR", replacement: "kyu ar", caseSensitive: true },
   { pattern: "USD", replacement: "dollar", caseSensitive: true },
+  { pattern: "EUR", replacement: "yevro", caseSensitive: true },
+  { pattern: "GBP", replacement: "funt sterling", caseSensitive: true },
+  { pattern: "RUB", replacement: "rubl", caseSensitive: true },
   { pattern: "UZS", replacement: "so\u2018m", caseSensitive: true },
 ];
 
@@ -81,8 +86,19 @@ export function stripMarkdownAndNoise(text: string, stripUrls = true): string {
   out = out.replace(/^#{1,6}\s+/gm, "");
   out = out.replace(/^\s*[-*•]\s+/gm, "");
 
-  // Tirelarni tabiiy pauzaga moslashtirish
-  out = out.replace(/\s*[—–]\s*/g, ", ");
+  // Gapiring/TTS normalizatorini buzuvchi tasodifiy belgilar: \, qo'shtirnoqlar, №/#, &, ±, © va h.k.
+  out = out.replace(/\\/g, "");
+  out = out.replace(/[«»“”„"]/g, "");
+  out = out.replace(/[№#]\s?(?=\d)/g, "raqam ");
+  out = out.replace(/\s+&\s+/g, " va ");
+  out = out.replace(/±/g, " plyus-minus ");
+  out = out.replace(/≈/g, " taxminan ");
+  out = out.replace(/[©®™§]/g, " ");
+  out = out.replace(/\btel\s*:/gi, "telefon:");
+
+  // Tirelarni tabiiy pauzaga moslashtirish (lekin 3–5 kabi son oraliqlari numbers.ts da ishlanadi)
+  out = out.replace(/(?<!\d)\s*[—–]\s*(?!\d)/g, ", ");
+  out = out.replace(/\s+-\s+/g, ", ");
 
   // Emoji va keraksiz maxsus belgilarni tozalash (lekin teglar [] va tinish belgilari qoladi)
   out = out.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ");
@@ -133,6 +149,11 @@ export function normalizeUzbekText(rawInput: string, options: NormalizeOptions =
 
   // Oxirida provayderga kerakli apostrof profilini qo'llaymiz
   text = normalizeApostrophes(text, apostropheProfile);
-  text = text.replace(/[ \t]+/g, " ").replace(/ ,/g, ",").replace(/ \./g, ".").trim();
+  text = text
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s+([.,!?;:])/g, "$1")
+    .replace(/,\s*([.!?])/g, "$1")
+    .replace(/,\s*,/g, ",")
+    .trim();
   return text;
 }

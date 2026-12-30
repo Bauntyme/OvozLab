@@ -10,6 +10,7 @@ import {
   computeCacheKey,
   findFallbackHfVoice,
   parseWavDurationMs,
+  prepareTextForGapiring,
   resolveDialogueLinePlan,
   resolveGapiringMarks,
   resolveProvider,
@@ -155,7 +156,7 @@ describe("tts-core", () => {
       "    msg = json.loads(line)",
       "    calls += 1",
       "    text = msg['payload'].get('text', '')",
-      "    if text == '__FAIL__':",
+      "    if text == 'FAILSENTINEL':",
       "        sys.stdout.write(SENTINEL + json.dumps({'id': msg['id'], 'ok': False, 'error': 'Bad text'}) + '\\n')",
       "        sys.stdout.flush()",
       "        continue",
@@ -187,7 +188,7 @@ describe("tts-core", () => {
       expect(Number(tag2![2])).toBe(Number(tag1![2]) + 1);
 
       await expect(
-        synthesizeWithGapiring({ text: "__FAIL__", voice: GAPIRING_VOICES[0], config: cfg })
+        synthesizeWithGapiring({ text: "FAILSENTINEL", voice: GAPIRING_VOICES[0], config: cfg })
       ).rejects.toThrow(/Bad text/);
 
       // Worker stays alive & healthy after an error
@@ -259,5 +260,25 @@ describe("tts-core", () => {
     // Shahnoza (assistant/warm) neutral'da o'z iliq uslubini saqlaydi!
     const shahnoza = GAPIRING_VOICES.find((v) => v.id === "gp-f1-warm")!;
     expect(resolveGapiringMarks(shahnoza, "neutral", 1.0)).toMatchObject({ role: "assistant", manner: "warm" });
+  });
+
+  it("prepares tricky Uzbek/Cyrillic/currency/time/symbol text cleanly for Gapiring while keeping tags & brands", () => {
+    const prepared = prepareTextForGapiring(
+      "Ассалому алайкум! [pauza] 2026-yil 30-dekabr soat 09:05 da \\$1,250.50 va €200, havo -15°C, O‘zR loyihasi Google Lens va IELTS 7.5, tel: +998 90 123 45 67; №5 maktab."
+    );
+    expect(prepared).not.toMatch(/\d/);
+    expect(prepared).not.toMatch(/[\\€°№;]/);
+    expect(prepared).toContain("[pause]");
+    expect(prepared).toContain("Assalomu alaykum!");
+    expect(prepared).toContain("ikki ming yigirma oltinchi yil");
+    expect(prepared).toContain("soat to'qqiz nol beshda");
+    expect(prepared).toContain("ming ikki yuz ellik dollar ellik sent");
+    expect(prepared).toContain("ikki yuz yevro");
+    expect(prepared).toContain("minus o'n besh daraja Selsiy");
+    expect(prepared).toContain("O'zbekiston Respublikasi");
+    expect(prepared).toContain("Google Lens");
+    expect(prepared).toContain("IELTS yetti butun o'ndan besh");
+    expect(prepared).toContain("plyus to'qqiz yuz to'qson sakkiz");
+    expect(prepared).toContain("raqam besh maktab");
   });
 });

@@ -79,4 +79,24 @@ describe("uzbek-nlp", () => {
     });
     expect(out).toBe("Biz Ovoz Lab platformasini yaratdik.");
   });
+
+  it("expands Gapiring-breaking edge cases: euro, negative temperature, 09:05, TB, cards, fractions, backslashes", () => {
+    const raw =
+      "Narxi €200 va \\$1,250.50, havo -15°C, uchrashuv soat 09:05 da, 1 TB disk, karta 8600 1234 5678 9012, 1/2 qism, 3–5 kun, tel: +998 90 123 45 67.";
+    const out = normalizeUzbekText(raw, { apostropheProfile: "ascii" });
+    expect(out).not.toMatch(/\d/);
+    expect(out).not.toContain("\\");
+    expect(out).not.toContain("€");
+    expect(out).not.toContain("°");
+    expect(out).toContain("ikki yuz yevro");
+    expect(out).toContain("ming ikki yuz ellik dollar ellik sent");
+    expect(out).toContain("minus o'n besh daraja Selsiy");
+    expect(out).toContain("soat to'qqiz nol beshda");
+    expect(out).toContain("bir terabayt");
+    expect(out).toContain("sakson olti nol nol");
+    expect(out).toContain("ikkidan bir qism");
+    expect(out).toContain("uch-besh kun");
+    expect(out).toContain("telefon:");
+    expect(out).toContain("plyus to'qqiz yuz to'qson sakkiz");
+  });
 });

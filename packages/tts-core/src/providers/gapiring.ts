@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { Client } from "@gradio/client";
-import { DRAMA_EMOTIONS, type EmotionKey } from "@ovozlab/uzbek-nlp";
+import { DRAMA_EMOTIONS, normalizeUzbekText, type EmotionKey } from "@ovozlab/uzbek-nlp";
 import type { ProviderConfig, VoiceInfo } from "../types.js";
 
 const SENTINEL = "OVOZLAB_JSON:";
@@ -146,6 +146,61 @@ export function translateTagsForGapiring(input: string, emotion?: EmotionKey): s
   }
 
   return out.replace(/\s+/g, " ").trim();
+}
+
+const GAPIRING_NATIVE_TAGS: Array<[string, string]> = [
+  ["[laugh]", "zqtagaqz"],
+  ["[breath]", "zqtagbqz"],
+  ["[sigh]", "zqtagcqz"],
+  ["[pause]", "zqtagdqz"],
+];
+
+/**
+ * Gapiring v2 ning `verbalize()` funksiyasi `€`, `°`, `\`, `09:05` kabi belgida
+ * ValueError berib butun gapni raqamligicha qoldirib yuboradi!
+ * Shu sababli har bir matnni avval o'zimizning @ovozlab/uzbek-nlp normalizatorimizdan
+ * o'tkazamiz (inglizcha brend so'zlari Google Lens / iPhone / IELTS saqlanadi),
+ * so'ng Gapiring native teglarini qaytaramiz va xavfli belgilarni tozalaymiz.
+ */
+export function prepareTextForGapiring(
+  input: string,
+  emotion?: EmotionKey,
+  normalize = true
+): string {
+  const tagged = translateTagsForGapiring(input, emotion);
+  if (!tagged) return "";
+
+  let out = tagged;
+  if (normalize) {
+    for (const [tag, key] of GAPIRING_NATIVE_TAGS) {
+      out = out.split(tag).join(` ${key} `);
+    }
+    out = normalizeUzbekText(out, {
+      apostropheProfile: "ascii",
+      scriptMode: "auto",
+      expandNumbers: true,
+      expandAbbreviations: true,
+      stripUrls: true,
+    });
+    for (const [tag, key] of GAPIRING_NATIVE_TAGS) {
+      out = out.replace(new RegExp(key, "gi"), tag);
+    }
+  }
+
+  // Gapiring modelida hech qanday raqam yoki tasodifiy simvol qolmasligi uchun so'nggi himoya:
+  out = out
+    .replace(/\\/g, "")
+    .replace(/;/g, ", ")
+    .replace(/[^\w\s'\-.,!?:…()\[\]]+/g, " ")
+    .replace(/_/g, " ")
+    .replace(/\s+([.,!?:…])/g, "$1")
+    .replace(/([,;:])(?=[A-Za-z])/g, "$1 ")
+    .replace(/,\s*([.!?…])/g, "$1")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return out;
 }
 
 /**
@@ -644,7 +699,11 @@ export async function synthesizeWithGapiring(
     speed,
     Boolean(options.naturalPauses)
   );
-  const preparedText = translateTagsForGapiring(options.text, options.emotion);
+  const preparedText = prepareTextForGapiring(
+    options.text,
+    options.emotion,
+    options.normalize !== false
+  );
   if (!preparedText) {
     throw new Error("Gapiring v2 xatosi: matn bo\u2018sh bo\u2018lib qoldi.");
   }

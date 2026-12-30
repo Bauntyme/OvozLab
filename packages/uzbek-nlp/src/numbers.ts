@@ -165,6 +165,18 @@ export function expandUzbekNumbers(text: string): string {
     (m) => phoneToUzbek(m)
   );
 
+  // Bank karta raqamlari: 8600 1234 5678 9012 (to'rtlik guruhlarda juft o'qiladi)
+  out = out.replace(
+    /\b(\d{4})[\s-](\d{4})[\s-](\d{4})[\s-](\d{4})\b/g,
+    (_m, g1: string, g2: string, g3: string, g4: string) => {
+      const pair = (d: string) =>
+        d[0] === "0"
+          ? `nol ${d[1] === "0" ? "nol" : integerToUzbek(Number(d[1]))}`
+          : integerToUzbek(Number(d));
+      return [g1, g2, g3, g4].map((g) => `${pair(g.slice(0, 2))} ${pair(g.slice(2))}`).join(", ");
+    }
+  );
+
   // Sanalar: 29.12.2026 yoki 29/12/2026
   out = out.replace(
     /\b(\d{1,2})[./](\d{1,2})[./](19\d{2}|20\d{2})\b/g,
@@ -177,49 +189,103 @@ export function expandUzbekNumbers(text: string): string {
     }
   );
 
-  // Vaqt: "soat 15:30 da", "15:30", "09:00" — takroriy "soat soat" va osilib qolgan "da" siz tabiiy o'qish
+  // Vaqt: "soat 15:30 da", "09:05 da", "00:30", "21:00" — gapiring 01-09 daqiqada qulamasligi uchun to'liq ochamiz
   out = out.replace(
-    /\b(?:soat\s+)?([01]?\d|2[0-3]):([0-5]\d)(\s+da\b)?/gi,
-    (_match, hStr: string, mStr: string, trailingDa?: string) => {
+    /\b(?:soat\s+)?([01]?\d|2[0-3]):([0-5]\d)(?:\s*(dan|da|gacha)\b)?/gi,
+    (_match, hStr: string, mStr: string, suffix?: string) => {
       const h = Number(hStr);
       const m = Number(mStr);
       const hourWord = integerToUzbek(h);
-      if (m === 0) return trailingDa ? `soat ${hourWord}da` : `soat ${hourWord}`;
+      const sfx = suffix ? suffix.toLowerCase() : "";
+      if (m === 0) return sfx ? `soat ${hourWord}${sfx}` : `soat ${hourWord}`;
       const minWord = integerToUzbek(m);
-      if (trailingDa) return `soat ${hourWord} ${minWord}da`;
+      if (sfx) {
+        const minSpoken = m < 10 ? `nol ${minWord}` : minWord;
+        return `soat ${hourWord} ${minSpoken}${sfx}`;
+      }
       return `soat ${hourWord}dan ${minWord} daqiqa o\u2018tdi`;
     }
   );
 
-  // Valyutalar: $1,250.50 | €200 | £50 | 150 000 so'm
+  // Harorat: -15°C, +25°C, 25°C, 36.6°
   out = out.replace(
-    /\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/g,
-    (_m, whole: string, cents?: string) => {
-      const cleanWhole = whole.replace(/,/g, "");
-      const main = `${integerToUzbek(BigInt(cleanWhole))} dollar`;
-      if (!cents || Number(cents) === 0) return main;
-      return `${main} ${integerToUzbek(BigInt(cents))} sent`;
+    /(?<![A-Za-z0-9])([+-])?\s*(\d+(?:[.,]\d+)?)\s*°\s*(C)?\b/gi,
+    (_m, sign: string | undefined, n: string, cUnit: string | undefined) => {
+      const prefix = sign === "-" ? "minus " : sign === "+" ? "plyus " : "";
+      return `${prefix}${decimalToUzbek(n)} ${cUnit ? "daraja Selsiy" : "daraja"}`;
     }
   );
+  out = out.replace(/°/g, " daraja ");
 
-  out = out.replace(/€\s*(\d{1,3}(?:[,\s]\d{3})+|\d+)(?:[.,](\d{1,2}))?/g, (_m, whole: string, cents?: string) => {
-    const cleanWhole = whole.replace(/[,\s]/g, "");
-    const main = `${integerToUzbek(BigInt(cleanWhole))} yevro`;
-    if (!cents || Number(cents) === 0) return main;
-    return `${main} ${integerToUzbek(BigInt(cents))} sent`;
-  });
+  // Valyutalar: $1,250.50 | €200 | £50 | ₽1000 | ₸5000 | ¥500 | 150 000 so'm | 100 USD/EUR/UZS/RUB/GBP/KZT/JPY
+  const formatCurrency = (
+    whole: string,
+    cents: string | undefined,
+    mainUnit: string,
+    subUnit?: string
+  ) => {
+    const cleanWhole = whole.replace(/[\s,]/g, "");
+    const main = `${integerToUzbek(BigInt(cleanWhole))} ${mainUnit}`;
+    if (!cents || Number(cents) === 0 || !subUnit) return main;
+    return `${main} ${integerToUzbek(BigInt(cents))} ${subUnit}`;
+  };
+
+  const numGroup = "(\\d{1,3}(?:[,\\s]\\d{3})+|\\d+)";
+  out = out.replace(new RegExp(`\\$\\s*${numGroup}(?:\\.(\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "dollar", "sent")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:\\.(\\d{1,2}))?\\s*\\$`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "dollar", "sent")
+  );
+  out = out.replace(new RegExp(`€\\s*${numGroup}(?:[.,](\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "yevro", "sent")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:[.,](\\d{1,2}))?\\s*€`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "yevro", "sent")
+  );
+  out = out.replace(new RegExp(`£\\s*${numGroup}(?:[.,](\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "funt sterling", "pens")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:[.,](\\d{1,2}))?\\s*£`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "funt sterling", "pens")
+  );
+  out = out.replace(new RegExp(`₽\\s*${numGroup}(?:[.,](\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "rubl", "kopeyka")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:[.,](\\d{1,2}))?\\s*₽`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "rubl", "kopeyka")
+  );
+  out = out.replace(new RegExp(`₸\\s*${numGroup}(?:[.,](\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "tenge")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:[.,](\\d{1,2}))?\\s*₸`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "tenge")
+  );
+  out = out.replace(new RegExp(`¥\\s*${numGroup}(?:[.,](\\d{1,2}))?`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "iyena")
+  );
+  out = out.replace(new RegExp(`\\b${numGroup}(?:[.,](\\d{1,2}))?\\s*¥`, "g"), (_m, w: string, c?: string) =>
+    formatCurrency(w, c, "iyena")
+  );
 
   out = out.replace(
     /\b(\d{1,3}(?:[\s,]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(so[\u2018\u2019']m|sum|UZS)\b/gi,
-    (_m, whole: string, tiyin?: string) => {
-      const cleanWhole = whole.replace(/[\s,]/g, "");
-      const main = `${integerToUzbek(BigInt(cleanWhole))} so\u2018m`;
-      if (!tiyin || Number(tiyin) === 0) return main;
-      return `${main} ${integerToUzbek(BigInt(tiyin))} tiyin`;
+    (_m, whole: string, tiyin?: string) => formatCurrency(whole, tiyin, "so\u2018m", "tiyin")
+  );
+  out = out.replace(
+    /\b(\d{1,3}(?:[\s,]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(USD|EUR|GBP|RUB|KZT|JPY)\b/gi,
+    (_m, whole: string, cents: string | undefined, code: string) => {
+      const upper = code.toUpperCase();
+      if (upper === "USD") return formatCurrency(whole, cents, "dollar", "sent");
+      if (upper === "EUR") return formatCurrency(whole, cents, "yevro", "sent");
+      if (upper === "GBP") return formatCurrency(whole, cents, "funt sterling", "pens");
+      if (upper === "RUB") return formatCurrency(whole, cents, "rubl", "kopeyka");
+      if (upper === "KZT") return formatCurrency(whole, cents, "tenge");
+      return formatCurrency(whole, cents, "iyena");
     }
   );
 
-  // Tartib sonlar: 2026-yil, 1-o'rin, 2-bosqich, 5-sinf
+  // Tartib sonlar: 2026-yil, 1-o'rin, 2-bosqich, 5-sinf, 100-marta
   out = out.replace(
     /\b(\d{1,6})-(yil|oy|kun|o[\u2018']rin|sinf|bosqich|qism|dars|bob|bet|sahifa|qavat|uy|marta|sentabr|oktabr|noyabr|dekabr|yanvar|fevral|mart|aprel|may|iyun|iyul|avgust|chi|nchi|inchi)\b/gi,
     (_m, numStr: string, suffix: string) => {
@@ -234,16 +300,19 @@ export function expandUzbekNumbers(text: string): string {
   // Foizlar: 50% yoki 3.5%
   out = out.replace(/\b(\d+(?:[.,]\d+)?)\s*%/g, (_m, n: string) => `${decimalToUzbek(n)} foiz`);
 
-  // O'lchov birliklari
+  // O'lchov birliklari (kasr va butun sonlardan OLDIN)
   const unitMap: Array<[RegExp, string]> = [
-    [/\b(\d+(?:[.,]\d+)?)\s*km\/soat\b/gi, "kilometr soatiga"],
+    [/\b(\d+(?:[.,]\d+)?)\s*(?:m²|m2|kv\.?\s*m\b\.?)/gi, "kvadrat metr"],
+    [/\b(\d+(?:[.,]\d+)?)\s*(?:Mbit\/s|Mb\/s|Mbps)\b/gi, "megabit sekund"],
+    [/\b(\d+(?:[.,]\d+)?)\s*(?:Gbit\/s|Gbps)\b/gi, "gigabit sekund"],
+    [/\b(\d+(?:[.,]\d+)?)\s*km\/(?:soat|h)\b/gi, "kilometr soatiga"],
+    [/\b(\d+(?:[.,]\d+)?)\s*m\/s\b/gi, "metr sekundiga"],
     [/\b(\d+(?:[.,]\d+)?)\s*mln\b/gi, "million"],
     [/\b(\d+(?:[.,]\d+)?)\s*mlrd\b/gi, "milliard"],
     [/\b(\d+(?:[.,]\d+)?)\s*km\b/gi, "kilometr"],
     [/\b(\d+(?:[.,]\d+)?)\s*kg\b/gi, "kilogramm"],
     [/\b(\d+(?:[.,]\d+)?)\s*sm\b/gi, "santimetr"],
     [/\b(\d+(?:[.,]\d+)?)\s*mm\b/gi, "millimetr"],
-    [/\b(\d+(?:[.,]\d+)?)\s*°C\b/g, "daraja Selsiy"],
     [/\b(\d+(?:[.,]\d+)?)\s*GB\b/g, "gigabayt"],
     [/\b(\d+(?:[.,]\d+)?)\s*MB\b/g, "megabayt"],
     [/\b(\d+(?:[.,]\d+)?)\s*TB\b/g, "terabayt"],
@@ -252,9 +321,37 @@ export function expandUzbekNumbers(text: string): string {
     out = out.replace(regex, (_m, n: string) => `${decimalToUzbek(n)} ${unit}`);
   }
 
-  // Bo'sh joy bilan ajratilgan minglik sonlar: 150 000 -> bir yuz ellik ming
+  // O'lchamlar: 3x4 m / 10×20 sm
+  out = out.replace(
+    /\b(\d{1,4})\s*[×x]\s*(\d{1,4})(?:\s*(m|sm|mm|km)\b)?/g,
+    (_m, a: string, b: string, u?: string) => {
+      const unitWord =
+        u === "m" ? " metr" : u === "sm" ? " santimetr" : u === "mm" ? " millimetr" : u === "km" ? " kilometr" : "";
+      return `${integerToUzbek(Number(a))}ga ${integerToUzbek(Number(b))}${unitWord}`;
+    }
+  );
+
+  // Oddiy kasrlar: 1/2 -> ikkidan bir, 3/4 -> to'rtdan uch
+  out = out.replace(
+    /(?<![\d/])(\d{1,2})\s*\/\s*(\d{1,3})(?![\d/])/g,
+    (_m, num: string, den: string) => `${integerToUzbek(Number(den))}dan ${integerToUzbek(Number(num))}`
+  );
+
+  // Oraliq sonlar: 3–5 kun -> uch-besh kun
+  out = out.replace(
+    /\b(\d+)\s*[–-]\s*(\d+)\b/g,
+    (_m, a: string, b: string) => `${integerToUzbek(BigInt(a))}-${integerToUzbek(BigInt(b))}`
+  );
+
+  // Bo'sh joy bilan ajratilgan minglik sonlar: 150 000 -> yuz ellik ming
   out = out.replace(/\b\d{1,3}(?:\s\d{3})+\b/g, (m) =>
     integerToUzbek(BigInt(m.replace(/\s/g, "")))
+  );
+
+  // Manfiy sonlar (so'z/chiziqcha ichida emas): -15 -> minus o'n besh
+  out = out.replace(
+    /(?<=^|[\s(\[,;:])-(\d+(?:[.,]\d+)?)\b/g,
+    (_m, n: string) => `minus ${decimalToUzbek(n)}`
   );
 
   // Vergulli o'nlik yoki butun sonlar: 3.14, 1,250, 42

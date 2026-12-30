@@ -2,7 +2,7 @@ import { DRAMA_EMOTIONS, buildSpeechPlan, type SpeechChunk } from "@ovozlab/uzbe
 import { stitchAndMasterAudio, type AudioSegmentBuffer } from "./audio-pipeline.js";
 import { computeCacheKey } from "./cache.js";
 import { synthesizeWithElevenLabs, validateElevenLabsModelForUzbek } from "./providers/elevenlabs.js";
-import { synthesizeWithGapiring, translateTagsForGapiring } from "./providers/gapiring.js";
+import { prepareTextForGapiring, synthesizeWithGapiring } from "./providers/gapiring.js";
 import { synthesizeWithHfSpace } from "./providers/hf-space.js";
 import {
   FORMAT_META,
@@ -145,7 +145,11 @@ export async function synthesizeSpeech(
         : availableVoices.find((v) => v.provider === "gapiring" && v.gender === voice.gender) ??
           availableVoices.find((v) => v.provider === "gapiring") ??
           voice;
-    const preparedText = translateTagsForGapiring(applyRulesOnly(rawText, req.customRules), req.emotion);
+    const preparedText = prepareTextForGapiring(
+      applyRulesOnly(rawText, req.customRules),
+      req.emotion,
+      req.normalizeText !== false
+    );
     const cacheKey = computeCacheKey({
       text: preparedText,
       voiceId: gpVoice.id,
