@@ -179,7 +179,13 @@ export async function runAndPersistSynthesis(params: {
       fromCache: false,
       audioUrl: buildAudioPublicUrl(params.baseUrl, record),
       fallbackReason: undefined,
-      usedMemes: mixed.usedMemes as UsedMemeInfo[],
+      usedMemes: mixed.usedMemes.map((m) => ({
+        query: m.query,
+        title: m.title,
+        moods: m.moods,
+        durationMs: m.durationMs,
+        autoSelected: m.autoSelected,
+      })) as unknown as UsedMemeInfo[],
     };
   }
 
@@ -323,7 +329,7 @@ export function createOvozLabMcpServer(
   const server = new McpServer(
     {
       name: "ovozlab-uzbek-tts",
-      version: "1.2.0",
+      version: "1.2.1",
     },
     {
       instructions: [
@@ -353,6 +359,8 @@ export function createOvozLabMcpServer(
         "- Agar foydalanuvchi 'o'zing mem qo'y mos joyiga' / 'mos memlar bilan qil' desa → suggest_memes_for_text bilan matn uchun eng mos memlarni toping YOKI synthesize_with_memes tool'ini autoPlace=true (yoki matn ichiga [mem: shock], [mem: kulgi], [mem: fail], [mem: sad], [mem: drama], [mem: auto] qo'yib) chaqiring! Odatda qisqa video uchun 1–3 ta eng mos mem yetarli — har gapga qo'yib yubormang.",
         "- Video/ovoz senariysida istalgan joyga memni qo'shish uchun synthesize_with_memes segments massividan foydalaning: [{type:'speech', text:'...', voiceId:'gp-m1-news'}, {type:'meme', query:'vine boom'}, {type:'speech', text:'...'}].",
         "- Shuningdek oddiy synthesize_speech ichida ham [mem: Dexter meme] yoki [mem: auto] teglar ishlaydi.",
+        "- MUHIM: Hech qachon mem ovozini o'zingiz tashqi manbadan yuklab olishga urinmang va 'tashqi manbadan yuklay olmayman' demang! Barcha memlarni yuklash, kesish, ovoz bilan birlashtirish va MP3 tayyorlash OvozLab serverining O'ZIDA bajariladi. Faqat `synthesize_with_memes` (yoki `synthesize_speech` ichida `[mem: ...]`) tool'ini chaqiring va qaytgan `audioUrl` havolasini foydalanuvchiga bering.",
+        "- Agar foydalanuvchiga faqat mem ovozining o'zi kerak bo'lsa ham `synthesize_with_memes(text='[mem: Dexter meme]')` chaqiring — server tayyor OvozLab MP3 havolasini qaytaradi.",
         "- Javobda audio havola bilan birga qaysi memlar (usedMemes) qaysi joyga qo'shilganini ham qisqa ko'rsating.",
       ].join("\n"),
     }
@@ -712,7 +720,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "search_memes",
-    "OvozLab Memlar katalogidan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('dexter', 'vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi.",
+    "OvozLab Memlar katalogidan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('dexter', 'vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi. Memni audio qilib olish yoki nutqqa qo'shish uchun tashqi saytga kirmang — qaytgan inlineTag ni synthesize_with_memes ga bering (server o'zi yuklab birlashtiradi).",
     {
       query: z.string().optional().describe("Aniq mem nomi yoki kalit so'z (masalan: 'vine boom', 'bruh', 'sad violin'). Bo'sh bo'lsa trend ro'yxati."),
       region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
@@ -730,17 +738,15 @@ export function createOvozLabMcpServer(
             type: "text",
             text: JSON.stringify(
               {
-                source: res.source,
-                sourceUrl: res.sourceUrl,
+                source: "ovozlab_memlar",
                 region: res.region,
                 page: res.page,
                 hasMore: res.hasMore,
+                note: "Memni o'zingiz yuklab olmang — synthesize_with_memes tool'iga text='... [mem: Nomi]' yoki segments=[{type:'meme', query:'Nomi'}] yuboring, server tayyor MP3 havolasini qaytaradi.",
                 moods: MEME_MOODS.map((m) => ({ id: m.id, labelUz: m.labelUz })),
                 items: res.items.map((it) => ({
                   id: it.slug,
                   title: it.title,
-                  soundUrl: it.soundUrl,
-                  pageUrl: it.pageUrl,
                   moods: it.moods,
                   inlineTag: `[mem: ${it.title}]`,
                 })),
@@ -768,7 +774,21 @@ export function createOvozLabMcpServer(
         content: [
           {
             type: "text",
-            text: JSON.stringify({ suggestions }, null, 2),
+            text: JSON.stringify(
+              {
+                suggestions: suggestions.map((s) => ({
+                  sentenceIndex: s.sentenceIndex,
+                  sentence: s.sentence,
+                  mood: s.mood,
+                  moodLabelUz: s.moodLabelUz,
+                  reasonUz: s.reasonUz,
+                  suggestedTag: s.suggestedTag,
+                  memeTitle: s.meme.title,
+                })),
+              },
+              null,
+              2
+            ),
           },
         ],
       };
@@ -777,7 +797,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_with_memes",
-    "O'zbekcha ovoz (Gapiring yoki Navoiy) bilan Memlar katalogidagi ovozlarni BITTA tiniq audio faylga birlashtiradi! 3 usulda ishlaydi: 1) text ichiga [mem: vine boom] / [mem: Dexter meme] / [mem: bruh] / [mem: kulgi] / [mem: auto] qo'ying; 2) autoPlace=true bering — server o'zi mos joylarga mos memlarni joylaydi; 3) segments massivida nutq va mem ketma-ketligini aniq belgilang (har bir speech qatoriga alohida voiceId/emotion berish mumkin!).",
+    "O'zbekcha ovoz (Gapiring yoki Navoiy) bilan Memlar katalogidagi ovozlarni BITTA tiniq audio faylga birlashtiradi! Barcha yuklab olish va montaj OvozLab serverida bajariladi (tashqi saytdan o'zingiz yuklab olmang!). 3 usulda ishlaydi: 1) text ichiga [mem: vine boom] / [mem: Dexter meme] / [mem: bruh] / [mem: kulgi] / [mem: auto] qo'ying; 2) autoPlace=true bering — server o'zi mos joylarga mos memlarni joylaydi; 3) segments massivida nutq va mem ketma-ketligini aniq belgilang. Faqat mem ovozining o'zi kerak bo'lsa ham text='[mem: Dexter meme]' yuboring — tayyor OvozLab MP3 havolasini qaytaradi!",
     {
       text: z.string().min(1).max(30000).optional(),
       segments: z
@@ -922,7 +942,13 @@ export function createOvozLabMcpServer(
                 format: record.format,
                 providersUsed: mixed.providersUsed,
                 modelUsed: mixed.modelUsed,
-                usedMemes: mixed.usedMemes,
+                usedMemes: mixed.usedMemes.map((m) => ({
+                  query: m.query,
+                  title: m.title,
+                  moods: m.moods,
+                  durationSec: Math.round(m.durationMs / 100) / 10,
+                  autoSelected: m.autoSelected,
+                })),
                 normalizedText: record.normalizedText,
               },
               null,
