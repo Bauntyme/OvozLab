@@ -606,7 +606,7 @@ _GP_DEFAULT_MODEL = os.getenv("GAPIRING_MODEL", "large").strip().lower()
 if _GP_DEFAULT_MODEL not in ("edge", "large", "nano"):
     _GP_DEFAULT_MODEL = "edge"
 _GP_THREADS = max(1, min(8, int(os.getenv("GAPIRING_THREADS", "2"))))
-_GP_CHUNK_FRAMES = max(3, min(128, int(os.getenv("GAPIRING_CHUNK_FRAMES", "64"))))
+_GP_CHUNK_FRAMES = max(1, min(8, int(os.getenv("GAPIRING_CHUNK_FRAMES", "3"))))
 _GP_HESITANT_MANNERS = ("neutral", "warm", "cheerful", "empathetic", "calm", "dictation", "soothing")
 
 

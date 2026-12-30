@@ -18,7 +18,7 @@ export function computeCacheKey(payload: {
   normalizeText?: boolean;
 }): string {
   const normalized = JSON.stringify({
-    cv: 6, // -1.1dBFS true-peak headroom + chunk_frames=64 + OfflineAudioContext player
+    cv: 7, // chunk_frames=3 official default + Navoiy fix + OfflineAudioContext player
     t: payload.text.trim(),
     v: payload.voiceId,
     p: payload.provider,
