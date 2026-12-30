@@ -85,24 +85,24 @@ const PACE_MANNERS_OPERATOR_ASSISTANT = new Set([
 ]);
 
 const EMOTIONAL_ONLY_MAP: Partial<Record<EmotionKey, { manner: string; pauseSec?: number }>> = {
-  sad: { manner: "upset", pauseSec: 0.48 },
-  angry: { manner: "angry", pauseSec: 0.32 },
-  surprised: { manner: "curious", pauseSec: 0.35 },
-  laughs: { manner: "joking", pauseSec: 0.25 },
-  curious: { manner: "curious", pauseSec: 0.32 },
-  joking: { manner: "joking", pauseSec: 0.25 },
-  grateful: { manner: "grateful", pauseSec: 0.35 },
-  worried: { manner: "worried", pauseSec: 0.4 },
-  tired: { manner: "tired", pauseSec: 0.5 },
-  irritated: { manner: "irritated", pauseSec: 0.3 },
-  confused: { manner: "confused", pauseSec: 0.42 },
-  hurried: { manner: "hurried", pauseSec: 0.16 },
-  elderly: { manner: "elderly", pauseSec: 0.52 },
-  sceptical: { manner: "sceptical", pauseSec: 0.45 },
-  // === Drama & Kino (emotional roli faqat aniq xavotir/g'amgin/tragik so'ralganda) ===
-  suspense: { manner: "worried", pauseSec: 0.58 },
-  heartbroken: { manner: "upset", pauseSec: 0.6 },
-  fearful: { manner: "worried", pauseSec: 0.44 },
+  sad: { manner: "upset", pauseSec: 0.22 },
+  angry: { manner: "angry", pauseSec: 0.12 },
+  surprised: { manner: "curious", pauseSec: 0.15 },
+  laughs: { manner: "joking", pauseSec: 0.1 },
+  curious: { manner: "curious", pauseSec: 0.14 },
+  joking: { manner: "joking", pauseSec: 0.1 },
+  grateful: { manner: "grateful", pauseSec: 0.15 },
+  worried: { manner: "worried", pauseSec: 0.2 },
+  tired: { manner: "tired", pauseSec: 0.24 },
+  irritated: { manner: "irritated", pauseSec: 0.12 },
+  confused: { manner: "confused", pauseSec: 0.18 },
+  hurried: { manner: "hurried", pauseSec: 0.08 },
+  elderly: { manner: "elderly", pauseSec: 0.24 },
+  sceptical: { manner: "sceptical", pauseSec: 0.2 },
+  // === Drama & Kino (mimi_decoder o'zi ~0.4s pauza qo'shadi, shuning uchun ortiqcha 0.6s jimlik bermaymiz!) ===
+  suspense: { manner: "worried", pauseSec: 0.3 },
+  heartbroken: { manner: "upset", pauseSec: 0.32 },
+  fearful: { manner: "worried", pauseSec: 0.2 },
 };
 
 const KNOWN_STRIP_TAGS =
@@ -163,7 +163,8 @@ export function resolveGapiringMarks(
   let serious = Boolean(voice.gapiringSerious);
   let hesitant = false;
   let pace: "slow" | "fast" | undefined = voice.gapiringPace;
-  let pauseSec = 0.25;
+  // mimi_decoder o'zi gap oxirida ~0.35–0.5s tabiiy pauza qo'yadi; 0.08s = ravon, uzilishsiz!
+  let pauseSec = 0.08;
 
   // === Aniq hissiyot / drama rejimi ===
   // MUHIM: Jonli test natijasi — m_tale/f_tale (narrator/tale) va m_book (narrator/book)
@@ -172,31 +173,31 @@ export function resolveGapiringMarks(
   if (emotion === "drama" || emotion === "storyteller") {
     role = "narrator";
     manner = "tale";
-    pauseSec = emotion === "drama" ? 0.5 : 0.45;
+    pauseSec = emotion === "drama" ? 0.24 : 0.2;
     serious = false;
     pace = undefined;
   } else if (emotion === "monologue") {
     role = "narrator";
     manner = "book";
-    pauseSec = 0.65;
+    pauseSec = 0.32;
     serious = false;
     pace = undefined;
   } else if (emotionalCfg) {
     role = "emotional";
     manner = emotionalCfg.manner;
-    pauseSec = emotionalCfg.pauseSec ?? 0.35;
+    pauseSec = emotionalCfg.pauseSec ?? 0.16;
     serious = false;
     pace = undefined;
   } else if (emotion === "heroic") {
     role = "operator";
     manner = "persuasive";
     pace = "slow";
-    pauseSec = 0.5;
+    pauseSec = 0.22;
     serious = false;
   } else if (emotion === "romantic") {
     role = "assistant";
     manner = "soothing";
-    pauseSec = 0.5;
+    pauseSec = 0.22;
     serious = false;
     pace = undefined;
   } else if (emotion === "happy") {
@@ -209,35 +210,35 @@ export function resolveGapiringMarks(
     manner = "cheerful";
     serious = false;
     pace = "fast";
-    pauseSec = 0.2;
+    pauseSec = 0.08;
   } else if (emotion === "warm") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "warm";
-    pauseSec = 0.3;
+    pauseSec = 0.12;
     serious = false;
     pace = undefined;
   } else if (emotion === "empathetic") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "empathetic";
-    pauseSec = 0.36;
+    pauseSec = 0.16;
     serious = false;
     pace = undefined;
   } else if (emotion === "whisper") {
     role = "assistant";
     manner = "soothing";
-    pauseSec = 0.38;
+    pauseSec = 0.18;
     serious = false;
     pace = undefined;
   } else if (emotion === "persuasive") {
     role = "operator";
     manner = "persuasive";
-    pauseSec = 0.32;
+    pauseSec = 0.14;
     serious = false;
     pace = undefined;
   } else if (emotion === "calm") {
     role = role === "operator" ? "operator" : "assistant";
     manner = "calm";
-    pauseSec = 0.34;
+    pauseSec = 0.16;
     serious = false;
     pace = undefined;
   } else if (emotion === "serious") {

@@ -34,71 +34,90 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
   const [rate, setRate] = useState(1);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [playError, setPlayError] = useState("");
 
   const fallback = useMemo(() => fallbackPeaks(item?.id || "ovozlab"), [item?.id]);
   const bars = peaks ?? fallback;
 
-  // Decode real audio peaks with Web Audio API
+  // Audioni BIR MARTA yuklab, bitta xotira buferidan ham <audio> (blob URL),
+  // ham waveform peaks decode qilamiz — bir vaqtda 2 ta stream ketib uzilish/drlash bo'lmaydi!
   useEffect(() => {
     if (!item?.audioUrl) return;
     let cancelled = false;
+    let createdUrl: string | null = null;
     setPeaks(null);
-
-    fetch(item.audioUrl)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("fetch"))))
-      .then((buf) => {
-        const AudioCtx =
-          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) throw new Error("no AudioContext");
-        const ctx = new AudioCtx();
-        return ctx
-          .decodeAudioData(buf.slice(0))
-          .then((decoded) => {
-            const channel = decoded.getChannelData(0);
-            const block = Math.max(1, Math.floor(channel.length / BAR_COUNT));
-            const out: number[] = [];
-            let maxPeak = 0.001;
-            for (let i = 0; i < BAR_COUNT; i++) {
-              const start = i * block;
-              let sum = 0;
-              for (let j = 0; j < block && start + j < channel.length; j++) {
-                const v = Math.abs(channel[start + j]);
-                if (v > sum) sum = v;
-              }
-              out.push(sum);
-              if (sum > maxPeak) maxPeak = sum;
-            }
-            if (!cancelled) {
-              setPeaks(out.map((v) => Math.max(0.1, Math.min(1, v / maxPeak))));
-            }
-          })
-          .finally(() => ctx.close().catch(() => undefined));
-      })
-      .catch(() => {
-        if (!cancelled) setPeaks(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [item?.id, item?.audioUrl]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !item) return;
+    setBlobUrl(null);
     setCurrentTime(0);
     setDuration(0);
     setPlaying(false);
     setPlayError("");
+
+    fetch(item.audioUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((buf) => {
+        if (cancelled) return;
+        const mime = item.format === "wav" ? "audio/wav" : item.format === "ogg" ? "audio/ogg" : "audio/mpeg";
+        createdUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+        setBlobUrl(createdUrl);
+
+        // Peaks hisoblash ijro boshlanib bo'lgach yengil bajariladi (main thread tiqilmaydi)
+        const decodeTask = () => {
+          if (cancelled) return;
+          const AudioCtx =
+            window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          ctx
+            .decodeAudioData(buf.slice(0))
+            .then((decoded) => {
+              const channel = decoded.getChannelData(0);
+              const block = Math.max(1, Math.floor(channel.length / BAR_COUNT));
+              const out: number[] = [];
+              let maxPeak = 0.001;
+              for (let i = 0; i < BAR_COUNT; i++) {
+                const start = i * block;
+                let sum = 0;
+                for (let j = 0; j < block && start + j < channel.length; j++) {
+                  const v = Math.abs(channel[start + j]);
+                  if (v > sum) sum = v;
+                }
+                out.push(sum);
+                if (sum > maxPeak) maxPeak = sum;
+              }
+              if (!cancelled) {
+                setPeaks(out.map((v) => Math.max(0.1, Math.min(1, v / maxPeak))));
+              }
+            })
+            .catch(() => undefined)
+            .finally(() => ctx.close().catch(() => undefined));
+        };
+        window.setTimeout(decodeTask, 80);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          // Blob fetch ishlamasa to'g'ridan-to'g'ri audioUrl bilan ijro etamiz
+          setBlobUrl(item.audioUrl);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [item?.id, item?.audioUrl, item?.format]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !blobUrl) return;
     audio.playbackRate = rate;
     audio.load();
     audio
       .play()
       .then(() => setPlaying(true))
       .catch(() => setPlaying(false));
-  }, [item?.id, item?.audioUrl]);
+  }, [blobUrl]);
 
   const total = duration > 0 ? duration : (item?.durationMs || 0) / 1000;
   const progress = total > 0 ? Math.min(1, currentTime / total) : 0;
@@ -202,7 +221,8 @@ export function AudioPlayer({ item }: AudioPlayerProps) {
     >
       <audio
         ref={audioRef}
-        src={item.audioUrl}
+        src={blobUrl || undefined}
+        preload="auto"
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
         onError={() => {

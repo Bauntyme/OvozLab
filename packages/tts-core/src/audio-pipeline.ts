@@ -52,10 +52,11 @@ function formatArgsForOutput(format: AudioFormat): string[] {
     return ["-c:a", "pcm_s16le", "-ar", "24000", "-ac", "1"];
   }
   if (format === "ogg") {
-    // Telegram ovozli xabar uchun optimal Opus format
+    // Telegram ovozli xabar uchun optimal Opus format (48kHz = 2x24kHz butun nisbat!)
     return ["-c:a", "libopus", "-b:a", "64k", "-ar", "48000", "-ac", "1"];
   }
-  return ["-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100", "-ac", "1"];
+  // 48kHz = 2x24kHz butun nisbat (44.1kHz kasr resampling g'alati tovush bermasligi uchun!)
+  return ["-c:a", "libmp3lame", "-b:a", "192k", "-ar", "48000", "-ac", "1"];
 }
 
 /**
@@ -122,12 +123,14 @@ export function computeSafeLinearGainDb(buffer: Buffer, targetPeak = 26500, maxB
 export type MasteringProfile = "standard" | "drama";
 
 // Tiniq studiya mastering: acompressor va pumping loudnorm OLIB TASHLANDI!
-// (Ular jim pauzadagi nafas va fon shovqinini +10 dB ko'tarib "taq-taq" qilib qo'yardi.)
-const MASTER_CHAIN_STANDARD =
-  "highpass=f=75,lowpass=f=11200,equalizer=f=220:t=q:w=1.2:g=0.4,equalizer=f=6800:t=q:w=2.0:g=-1.2,alimiter=limit=0.94:level=disabled";
+// MUHIM: volume gain HAR DOIM alimiter'dan OLDIN qo'yiladi (aks holda clipping / "drlash" chiqadi!).
+const MASTER_EQ_STANDARD =
+  "highpass=f=75,lowpass=f=11200,equalizer=f=220:t=q:w=1.2:g=0.4,equalizer=f=6800:t=q:w=2.0:g=-1.2";
 
-const MASTER_CHAIN_DRAMA =
-  "highpass=f=68,lowpass=f=11200,equalizer=f=170:t=q:w=1.1:g=0.9,equalizer=f=6600:t=q:w=2.0:g=-1.2,alimiter=limit=0.94:level=disabled";
+const MASTER_EQ_DRAMA =
+  "highpass=f=68,lowpass=f=11200,equalizer=f=170:t=q:w=1.1:g=0.9,equalizer=f=6600:t=q:w=2.0:g=-1.2";
+
+const SAFE_LIMITER = "alimiter=limit=0.92:attack=5:release=60:level=disabled";
 
 /**
  * Bir nechta audio bo'laklarni tabiiy pauza va tiniq chiziqli (linear) mastering bilan
@@ -140,7 +143,7 @@ export async function stitchAndMasterAudio(
   ffmpegPath = "ffmpeg",
   profile: MasteringProfile = "standard"
 ): Promise<{ buffer: Buffer; durationMs: number }> {
-  const baseChain = profile === "drama" ? MASTER_CHAIN_DRAMA : MASTER_CHAIN_STANDARD;
+  const eqChain = profile === "drama" ? MASTER_EQ_DRAMA : MASTER_EQ_STANDARD;
   if (segments.length === 0) {
     throw new Error("Birlashtirish uchun audio bo'lak topilmadi.");
   }
@@ -156,7 +159,7 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
-      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 24500, 4.5) : 0;
       const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60
@@ -175,7 +178,7 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          `${fadeFilter},${baseChain}${gainFilter}`,
+          `${fadeFilter},${eqChain}${gainFilter},${SAFE_LIMITER}`,
           ...formatArgsForOutput(format),
           outPath,
         ],
@@ -200,7 +203,7 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
-      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer, 24500, 4.5) : 0;
       const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60
@@ -219,7 +222,7 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          `${fadeFilter}${gainFilter}`,
+          `${fadeFilter}${gainFilter},${SAFE_LIMITER}`,
           "-ar",
           "24000",
           "-ac",
@@ -287,7 +290,7 @@ export async function stitchAndMasterAudio(
         "-i",
         concatListPath,
         "-af",
-        baseChain,
+        `${eqChain},${SAFE_LIMITER}`,
         ...formatArgsForOutput(format),
         outPath,
       ],

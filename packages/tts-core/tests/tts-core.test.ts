@@ -225,7 +225,7 @@ describe("tts-core", () => {
           for (const naturalPauses of [false, true]) {
             const m = resolveGapiringMarks(voice, emotion, speed, naturalPauses);
             expect(ROLE_MANNERS[m.role]?.has(m.manner), `${voice.id}/${emotion}/${m.role}/${m.manner}`).toBe(true);
-            expect(m.pauseSec).toBeGreaterThanOrEqual(0.1);
+            expect(m.pauseSec).toBeGreaterThanOrEqual(0.05);
             expect(m.pauseSec).toBeLessThanOrEqual(1.0);
             const optCount = (m.pace ? 1 : 0) + (m.serious ? 1 : 0) + (m.hesitant ? 1 : 0);
             expect(optCount).toBeLessThanOrEqual(1);
