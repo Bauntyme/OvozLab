@@ -174,6 +174,68 @@ export function buildOpenApiSpec(baseUrl: string) {
           responses: { "200": { description: "Audiolar ro'yxati" } },
         },
       },
+      "/api/v1/memes": {
+        get: {
+          operationId: "searchMemes",
+          summary: "MyInstants (ru/index/us) mem ovozlarini qidirish va ko'rish",
+          parameters: [
+            { name: "q", in: "query", schema: { type: "string" } },
+            { name: "region", in: "query", schema: { type: "string", enum: ["us", "ru", "all", "tr", "uk"], default: "us" } },
+            { name: "mood", in: "query", schema: { type: "string" } },
+            { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          ],
+          responses: { "200": { description: "Memlar ro'yxati" } },
+        },
+      },
+      "/api/v1/memes/suggest": {
+        post: {
+          operationId: "suggestMemesForText",
+          summary: "Matn mazmuniga qarab mos mem joylarini tavsiya qilish",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["text"],
+                  properties: {
+                    text: { type: "string" },
+                    maxMemes: { type: "integer", default: 3 },
+                    region: { type: "string", default: "us" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Tavsiya etilgan memlar" } },
+        },
+      },
+      "/api/v1/tts/memes": {
+        post: {
+          operationId: "synthesizeWithMemes",
+          summary: "O'zbekcha ovoz + MyInstants memlarini bitta tiniq audio faylga birlashtirish",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    text: { type: "string" },
+                    voiceId: { type: "string", default: "gp-m1-news" },
+                    emotion: { type: "string" },
+                    autoPlace: { type: "boolean", default: false },
+                    maxMemes: { type: "integer", default: 3 },
+                    maxMemeSec: { type: "number", default: 4.0 },
+                    format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Aralash audio havolasi va usedMemes" } },
+        },
+      },
     },
   };
 }

@@ -6,11 +6,19 @@ import {
   MessagesSquare,
   Mic,
   Plug,
+  Volume2,
 } from "lucide-react";
 import { STRINGS, type Lang } from "../i18n";
 import type { UserProfile } from "../types";
 
-export type PageId = "studio" | "dialogue" | "voices" | "dictionary" | "history" | "integrations";
+export type PageId =
+  | "studio"
+  | "dialogue"
+  | "voices"
+  | "memes"
+  | "dictionary"
+  | "history"
+  | "integrations";
 
 interface SidebarProps {
   active: PageId;
@@ -26,6 +34,7 @@ const ITEMS: Array<{ id: PageId; icon: typeof AudioLines }> = [
   { id: "studio", icon: AudioLines },
   { id: "dialogue", icon: MessagesSquare },
   { id: "voices", icon: Mic },
+  { id: "memes", icon: Volume2 },
   { id: "dictionary", icon: BookOpen },
   { id: "history", icon: History },
   { id: "integrations", icon: Plug },
@@ -190,22 +199,23 @@ export function Sidebar({
       </header>
 
       {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0E0E10]/95 backdrop-blur-md px-1 pt-1.5 pb-safe flex items-center justify-between">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0E0E10]/95 backdrop-blur-md px-0.5 pt-1.5 pb-safe flex items-center justify-between">
         {ITEMS.map(({ id, icon: Icon }) => {
           const isActive = active === id;
+          const shortLabel = id === "integrations" ? "MCP" : t.nav[id].split(" ")[0];
           return (
             <button
               key={id}
               onClick={() => onChange(id)}
-              className={`relative flex-1 min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 rounded-md text-[9.5px] font-medium transition cursor-pointer ${
+              className={`relative flex-1 min-w-0 flex flex-col items-center gap-0.5 px-0.5 py-1 rounded-md text-[9px] font-medium transition cursor-pointer ${
                 isActive ? "text-white" : "text-zinc-500"
               }`}
             >
               {isActive && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] w-5 rounded-full bg-[#E85D2F]" />
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] w-4 rounded-full bg-[#E85D2F]" />
               )}
               <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-[#E85D2F]" : ""}`} />
-              <span className="max-w-full truncate">{t.nav[id].split(" ")[0]}</span>
+              <span className="max-w-full truncate">{shortLabel}</span>
             </button>
           );
         })}

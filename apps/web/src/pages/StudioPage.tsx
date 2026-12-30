@@ -7,7 +7,9 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
+  Volume2,
   X,
 } from "lucide-react";
 import { api, quickCyrToLat } from "../api";
@@ -33,6 +35,9 @@ interface StudioPageProps {
   latestAudio: GenerationItem | null;
   requestedVoiceId?: string | null;
   onRequestedVoiceConsumed?: () => void;
+  requestedSnippet?: string | null;
+  onRequestedSnippetConsumed?: () => void;
+  onOpenMemes?: () => void;
 }
 
 export function StudioPage({
@@ -43,6 +48,9 @@ export function StudioPage({
   latestAudio,
   requestedVoiceId,
   onRequestedVoiceConsumed,
+  requestedSnippet,
+  onRequestedSnippetConsumed,
+  onOpenMemes,
 }: StudioPageProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState(
@@ -64,6 +72,7 @@ export function StudioPage({
   const [normalizeText, setNormalizeText] = useState(true);
 
   const [loading, setLoading] = useState(false);
+  const [autoMemes, setAutoMemes] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [preview, setPreview] = useState<NormalizeResult | null>(null);
@@ -81,6 +90,16 @@ export function StudioPage({
     }
     onRequestedVoiceConsumed?.();
   }, [requestedVoiceId, voices, onRequestedVoiceConsumed]);
+
+  useEffect(() => {
+    if (!requestedSnippet) return;
+    setText((prev) => {
+      const trimmed = prev.trimEnd();
+      if (!trimmed) return requestedSnippet;
+      return `${trimmed} ${requestedSnippet} `;
+    });
+    onRequestedSnippetConsumed?.();
+  }, [requestedSnippet, onRequestedSnippetConsumed]);
 
   useEffect(() => {
     if (!loading) {
@@ -162,20 +181,37 @@ export function StudioPage({
     setLoading(true);
     setError("");
     try {
-      const item = await api.synthesize({
-        text,
-        voiceId: selectedVoice?.id || voiceId,
-        provider,
-        model: provider === "elevenlabs" || selectedVoice?.provider === "elevenlabs" ? model : undefined,
-        emotion,
-        speed,
-        naturalPauses: catalog === "gapiring_uz" ? naturalPauses : undefined,
-        normalizeStyle: catalog === "gapiring_uz" ? normalizeStyle : undefined,
-        format,
-        normalizeText,
-        scriptMode,
-        pauseScale,
-      });
+      const hasInlineMem = /\[(?:mem|meme|sfx)\s*:/i.test(text);
+      const item =
+        autoMemes && !hasInlineMem
+          ? await api.synthesizeWithMemes({
+              text,
+              voiceId: selectedVoice?.id || voiceId,
+              provider,
+              emotion,
+              speed,
+              format,
+              autoPlace: true,
+              maxMemes: 3,
+              maxMemeSec: 4.0,
+            })
+          : await api.synthesize({
+              text,
+              voiceId: selectedVoice?.id || voiceId,
+              provider,
+              model:
+                provider === "elevenlabs" || selectedVoice?.provider === "elevenlabs"
+                  ? model
+                  : undefined,
+              emotion,
+              speed,
+              naturalPauses: catalog === "gapiring_uz" ? naturalPauses : undefined,
+              normalizeStyle: catalog === "gapiring_uz" ? normalizeStyle : undefined,
+              format,
+              normalizeText,
+              scriptMode,
+              pauseScale,
+            });
       onGenerated(item);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sintez xatosi");
@@ -341,11 +377,30 @@ export function StudioPage({
             )}
           </div>
 
-          {/* Expression Tags Strip */}
+          {/* Expression Tags & Memlar Strip */}
           <div className="px-5 sm:px-6 py-2.5 border-t border-white/[0.05] flex items-center gap-1.5 overflow-x-auto">
             <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-zinc-600 mr-1 shrink-0">
               Teglar
             </span>
+            {onOpenMemes && (
+              <button
+                type="button"
+                onClick={onOpenMemes}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E85D2F]/35 bg-[#E85D2F]/12 hover:bg-[#E85D2F]/22 text-[11px] font-medium text-[#F5B097] whitespace-nowrap transition cursor-pointer shrink-0"
+              >
+                <Volume2 className="h-3 w-3" />
+                + Mem tanlash
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => insertAtCursor("[mem: auto]")}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.09] bg-white/[0.03] hover:bg-white/[0.09] text-[11px] text-zinc-300 hover:text-white whitespace-nowrap transition cursor-pointer shrink-0"
+            >
+              <Sparkles className="h-3 w-3 text-[#E85D2F]" />
+              Avto mem
+            </button>
+            <span className="h-3.5 w-px bg-white/[0.08] mx-0.5 shrink-0" />
             {audioTags.map((t) => (
               <button
                 key={t.tag}
@@ -392,6 +447,21 @@ export function StudioPage({
           </div>
 
           {/* Real Waveform Transport Dock */}
+          {latestAudio?.usedMemes && latestAudio.usedMemes.length > 0 && (
+            <div className="px-5 sm:px-6 py-2 border-t border-white/[0.06] bg-[#0D0D10] flex items-center gap-1.5 flex-wrap text-[10.5px] font-mono">
+              <span className="text-zinc-500 mr-1">Qo‘shilgan memlar:</span>
+              {latestAudio.usedMemes.map((m, idx) => (
+                <span
+                  key={`${m.slug}-${idx}`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#E85D2F]/35 bg-[#E85D2F]/12 text-[#F5B097]"
+                >
+                  <Volume2 className="h-2.5 w-2.5" />
+                  {m.title}
+                  {m.autoSelected ? " · avto" : ""}
+                </span>
+              ))}
+            </div>
+          )}
           <AudioPlayer item={latestAudio} />
         </section>
 
@@ -759,6 +829,29 @@ export function StudioPage({
                 </select>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setAutoMemes((v) => !v)}
+              className="w-full flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06] text-left cursor-pointer"
+            >
+              <span className="text-[12px] text-zinc-300 leading-snug pr-2">
+                Mos joylarga o‘zi mem qo‘shsin (MyInstants)
+              </span>
+              <span
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  autoMemes ? "bg-[#E85D2F]" : "bg-zinc-800"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
+                    autoMemes
+                      ? "translate-x-4 bg-white"
+                      : "translate-x-0.5 bg-zinc-400"
+                  }`}
+                />
+              </span>
+            </button>
 
             <button
               type="button"

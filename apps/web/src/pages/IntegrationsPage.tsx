@@ -145,6 +145,27 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
               {copied === "dramaprompt" ? "Nusxalandi" : "Drama prompt"}
             </button>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2.5">
+            <span className="text-[11.5px] font-mono text-zinc-200">
+              “Shu matnni o‘qib, mos joyiga o‘zing MyInstants mem qo‘y (yoki oxiriga vine boom).”
+            </span>
+            <button
+              onClick={() =>
+                copy(
+                  "memeprompt",
+                  "Shu matnni OvozLab Gapiring ovozida o'qib, eng mos joylariga o'zing MyInstants mem qo'y (synthesize_with_memes, autoPlace=true): Bugun loyiha tayyor deb o'yladik. Keyin birdan server o'chib qoldi! Lekin 5 daqiqada tuzatdik!"
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-zinc-200 cursor-pointer shrink-0 transition"
+            >
+              {copied === "memeprompt" ? (
+                <Check className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <Copy className="h-3 w-3 text-zinc-400" />
+              )}
+              {copied === "memeprompt" ? "Nusxalandi" : "Memlar prompt"}
+            </button>
+          </div>
         </div>
       </div>
 

@@ -7,6 +7,7 @@ import { DialoguePage } from "./pages/DialoguePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MemesPage } from "./pages/MemesPage";
 import { StudioPage } from "./pages/StudioPage";
 import { VoicesPage } from "./pages/VoicesPage";
 import type { GenerationItem, ProvidersResponse, UserProfile, VoiceInfo } from "./types";
@@ -82,6 +83,7 @@ export function App() {
   const [meta, setMeta] = useState<ProvidersResponse | null>(null);
   const [latestAudio, setLatestAudio] = useState<GenerationItem | null>(null);
   const [requestedVoiceId, setRequestedVoiceId] = useState<string | null>(null);
+  const [requestedSnippet, setRequestedSnippet] = useState<string | null>(null);
 
   const playWelcome = (label: string, sub?: string, holdMs = 850) => {
     setWelcome({ show: true, fading: false, label, sub });
@@ -184,6 +186,9 @@ export function App() {
               latestAudio={latestAudio}
               requestedVoiceId={requestedVoiceId}
               onRequestedVoiceConsumed={() => setRequestedVoiceId(null)}
+              requestedSnippet={requestedSnippet}
+              onRequestedSnippetConsumed={() => setRequestedSnippet(null)}
+              onOpenMemes={() => setPage("memes")}
               onGenerated={(item) => setLatestAudio(item)}
             />
           </div>
@@ -202,6 +207,14 @@ export function App() {
                 onRefresh={() => loadBootstrap().catch(() => undefined)}
                 onUseVoice={(voice) => {
                   setRequestedVoiceId(voice.id);
+                  setPage("studio");
+                }}
+              />
+            )}
+            {page === "memes" && (
+              <MemesPage
+                onInsertTag={(tag) => {
+                  setRequestedSnippet(tag);
                   setPage("studio");
                 }}
               />

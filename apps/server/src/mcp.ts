@@ -24,6 +24,17 @@ import {
 } from "@ovozlab/tts-core";
 import { appConfig } from "./config.js";
 import { resolveAuth, signAudioToken } from "./auth.js";
+import {
+  MEME_MOODS,
+  browseOrSearchMemes,
+  hasMemeTags,
+  injectAutoMemesIntoText,
+  parseInlineMemeSegments,
+  suggestMemesForText,
+  synthesizeWithMemes,
+  type MixedSegmentInput,
+  type UsedMemeInfo,
+} from "./memes.js";
 import type { AudioStorage } from "./storage.js";
 import type { DataStore, GenerationRecord } from "./store.js";
 
@@ -107,6 +118,70 @@ export async function runAndPersistSynthesis(params: {
     isRegex: r.isRegex,
     caseSensitive: r.caseSensitive,
   }));
+
+  // === Agar matnda [mem: ...] / [meme: ...] / [sfx: ...] teglar bo'lsa — TTS + MyInstants mem aralash sintez ===
+  if (hasMemeTags(params.text)) {
+    const segments = parseInlineMemeSegments(params.text);
+    const mixed = await synthesizeWithMemes({
+      segments,
+      defaultVoiceId: params.voiceId,
+      provider: params.provider,
+      model: params.model,
+      emotion: params.emotion,
+      speed: params.speed,
+      naturalPauses: params.naturalPauses,
+      normalizeStyle: params.normalizeStyle,
+      format: params.format,
+      normalizeText: params.normalizeText,
+      scriptMode: params.scriptMode,
+      pauseScale: params.pauseScale,
+      customRules,
+      config: appConfig.provider,
+      availableVoices: voices,
+    });
+    const id = randomUUID();
+    const storageKey = `audio/${id}.${mixed.format}`;
+    const stored = await params.storage.put(storageKey, mixed.audioBuffer, mixed.mimeType);
+    const record: GenerationRecord = {
+      id,
+      userId: params.userId,
+      rawText: params.text,
+      normalizedText: mixed.normalizedText,
+      voiceId: mixed.voiceId,
+      voiceName: mixed.voiceName,
+      providerUsed: mixed.providerUsed,
+      modelUsed: mixed.modelUsed,
+      format: mixed.format,
+      mimeType: mixed.mimeType,
+      durationMs: mixed.durationMs,
+      charCount: mixed.charCount,
+      chunkCount: mixed.chunkCount,
+      cacheKey: mixed.cacheKey,
+      storageKey,
+      publicUrl: stored.publicUrl,
+      source: params.source,
+      fallbackUsed: mixed.fallbackUsed,
+      createdAt: new Date().toISOString(),
+    };
+    await params.store.saveGeneration(record);
+    await params.store.addAuditLog({
+      id: randomUUID(),
+      userId: params.userId,
+      source: params.source,
+      action: "synthesize_with_memes",
+      detail: `${mixed.voiceName} • ${mixed.usedMemes.length} mem • ${Math.round(record.durationMs / 100) / 10}s`,
+      actor: params.actor,
+      createdAt: record.createdAt,
+    });
+    return {
+      record,
+      catalog: voices.find((v) => v.id === mixed.voiceId)?.catalog,
+      fromCache: false,
+      audioUrl: buildAudioPublicUrl(params.baseUrl, record),
+      fallbackReason: undefined,
+      usedMemes: mixed.usedMemes as UsedMemeInfo[],
+    };
+  }
 
   // === Tezkor kesh tekshiruvi (bir xil so'rov ~20 ms ichida qaytadi!) ===
   if (params.text.trim()) {
@@ -272,6 +347,13 @@ export function createOvozLabMcpServer(
         "- Dramatik matnda tabiiy [nafas], [xo‘rsinib], [kulib], [pauza: 0.8s] teglarini ham ishlating (Gapiring v2 bularni haqiqiy event simvollarga o'giradi).",
         "- Dialogda har bir qatorga alohida emotion bering (masalan, qator 1: 'angry', qator 2: 'heartbroken', hikoyachi: 'drama').",
         "- Barcha mavjud hissiyotlarni ko'rish uchun list_emotions tool'ini chaqiring.",
+        "",
+        "MEMLAR (MYINSTANTS.COM — ALOHIDA KATALOG):",
+        "- Manba: https://www.myinstants.com/ru/index/us/ (va butun MyInstants jonli qidiruvi).",
+        "- Agar foydalanuvchi ANIQ mem nomini aytsa (masalan: 'vine boom qo'y', 'oxiriga bruh qo'sh', 'sad violin', 'metal pipe', 'emotional damage') → avval search_memes bilan aniq memni tekshirishingiz yoki to'g'ridan-to'g'ri synthesize_with_memes tool'ida segments yoki [mem: vine boom] yozishingiz mumkin.",
+        "- Agar foydalanuvchi 'o'zing mem qo'y mos joyiga' / 'mos memlar bilan qil' desa → suggest_memes_for_text bilan matn uchun eng mos memlarni toping YOKI synthesize_with_memes tool'ini autoPlace=true (yoki matn ichiga [mem: shock], [mem: kulgi], [mem: fail], [mem: sad], [mem: drama], [mem: auto] qo'yib) chaqiring! Odatda qisqa video uchun 1–3 ta eng mos mem yetarli — har gapga qo'yib yubormang.",
+        "- Video/ovoz senariysida istalgan joyga memni qo'shish uchun synthesize_with_memes segments massividan foydalaning: [{type:'speech', text:'...', voiceId:'gp-m1-news'}, {type:'meme', query:'vine boom'}, {type:'speech', text:'...'}].",
+        "- Javobda audio havola bilan birga qaysi memlar (usedMemes) qaysi joyga qo'shilganini ham qisqa ko'rsating.",
       ].join("\n"),
     }
   );
@@ -415,6 +497,7 @@ export function createOvozLabMcpServer(
                 modelUsed: out.record.modelUsed,
                 charCount: out.record.charCount,
                 fallbackUsed: out.record.fallbackUsed,
+                usedMemes: "usedMemes" in out ? out.usedMemes : undefined,
                 normalizedText: out.record.normalizedText,
               },
               null,
@@ -624,6 +707,213 @@ export function createOvozLabMcpServer(
       if (!id) return { content: [{ type: "text", text: "id kerak." }], isError: true };
       const ok = await store.deleteRule(id, userId);
       return { content: [{ type: "text", text: ok ? "O'chirildi." : "Topilmadi." }] };
+    }
+  );
+
+  server.tool(
+    "search_memes",
+    "MyInstants (https://www.myinstants.com/ru/index/us/) dan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi.",
+    {
+      query: z.string().optional().describe("Aniq mem nomi yoki kalit so'z (masalan: 'vine boom', 'bruh', 'sad violin'). Bo'sh bo'lsa trend ro'yxati."),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+      mood: z
+        .enum(["shock", "laugh", "fail", "sad", "victory", "drama", "suspense", "cringe", "angry", "effect"])
+        .optional(),
+      page: z.number().int().min(1).max(30).optional().default(1),
+      limit: z.number().int().min(1).max(40).optional().default(15),
+    },
+    async ({ query, region, mood, page, limit }) => {
+      const res = await browseOrSearchMemes({ query, region, mood, page, limit });
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                source: res.source,
+                sourceUrl: res.sourceUrl,
+                region: res.region,
+                page: res.page,
+                hasMore: res.hasMore,
+                moods: MEME_MOODS.map((m) => ({ id: m.id, labelUz: m.labelUz })),
+                items: res.items.map((it) => ({
+                  id: it.slug,
+                  title: it.title,
+                  soundUrl: it.soundUrl,
+                  pageUrl: it.pageUrl,
+                  moods: it.moods,
+                  inlineTag: `[mem: ${it.title}]`,
+                })),
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    "suggest_memes_for_text",
+    "Berilgan o'zbekcha matn/video senariysini tahlil qilib, qaysi gapdan keyin qaysi MyInstants mem ovozi eng mos tushishini tavsiya qiladi ('o'zing mos joyiga mem qo'y' so'rovlari uchun).",
+    {
+      text: z.string().min(1).max(10000),
+      maxMemes: z.number().int().min(1).max(6).optional().default(3),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    },
+    async ({ text, maxMemes, region }) => {
+      const suggestions = await suggestMemesForText(text, maxMemes, region);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ suggestions }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    "synthesize_with_memes",
+    "O'zbekcha ovoz (Gapiring yoki Navoiy) bilan MyInstants mem ovozlarini BITTA tiniq audio faylga birlashtiradi! 3 usulda ishlaydi: 1) text ichiga [mem: vine boom] / [mem: bruh] / [mem: kulgi] / [mem: auto] qo'ying; 2) autoPlace=true bering — server o'zi mos joylarga mos memlarni joylaydi; 3) segments massivida nutq va mem ketma-ketligini aniq belgilang (har bir speech qatoriga alohida voiceId/emotion berish mumkin!).",
+    {
+      text: z.string().min(1).max(30000).optional(),
+      segments: z
+        .array(
+          z.discriminatedUnion("type", [
+            z.object({
+              type: z.literal("speech"),
+              text: z.string().min(1),
+              voiceId: z.string().optional(),
+              emotion: EMOTION_INPUT_SCHEMA,
+              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
+            }),
+            z.object({
+              type: z.literal("meme"),
+              query: z.string().min(1).describe("Aniq mem nomi ('vine boom', 'bruh'), MyInstants soundUrl, yoki 'auto' / 'shok' / 'kulgi' / 'fail' / 'sad' / 'drama'."),
+              maxDurationSec: z.number().min(0.8).max(10).optional().default(4.0),
+              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
+            }),
+          ])
+        )
+        .min(1)
+        .max(40)
+        .optional(),
+      voiceId: z.string().optional().default("gp-m1-news"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
+      emotion: EMOTION_INPUT_SCHEMA.default("neutral"),
+      speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      autoPlace: z.boolean().optional().default(false).describe("true bo'lsa va text ichida [mem: ...] bo'lmasa, mos joylarga avtomatik mem qo'yadi."),
+      maxMemes: z.number().int().min(1).max(6).optional().default(3),
+      maxMemeSec: z.number().min(0.8).max(10).optional().default(4.0),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    },
+    async (args) => {
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, baseUrl, userId),
+        store.listRules(userId),
+      ]);
+      const defaultEmotion = resolveEmotion(args.emotion) ?? "neutral";
+
+      let segs: MixedSegmentInput[];
+      if (args.segments && args.segments.length > 0) {
+        segs = args.segments.map((s) =>
+          s.type === "speech"
+            ? { ...s, emotion: resolveEmotion(s.emotion) ?? defaultEmotion }
+            : s
+        );
+      } else if (args.text?.trim()) {
+        let finalText = args.text.trim();
+        if (args.autoPlace && !hasMemeTags(finalText)) {
+          const injected = await injectAutoMemesIntoText(finalText, args.maxMemes, args.region);
+          finalText = injected.text;
+        }
+        segs = parseInlineMemeSegments(finalText);
+      } else {
+        return {
+          content: [{ type: "text", text: "text yoki segments kiriting." }],
+          isError: true,
+        };
+      }
+
+      const mixed = await synthesizeWithMemes({
+        segments: segs,
+        defaultVoiceId: args.voiceId,
+        provider: args.provider,
+        emotion: defaultEmotion,
+        speed: args.speed,
+        format: args.format,
+        region: args.region,
+        maxMemeSec: args.maxMemeSec,
+        customRules: rules.map((r) => ({
+          pattern: r.pattern,
+          replacement: r.replacement,
+          isRegex: r.isRegex,
+          caseSensitive: r.caseSensitive,
+        })),
+        config: appConfig.provider,
+        availableVoices: voices,
+      });
+
+      const id = randomUUID();
+      const storageKey = `audio/${id}.${mixed.format}`;
+      const stored = await storage.put(storageKey, mixed.audioBuffer, mixed.mimeType);
+      const record: GenerationRecord = {
+        id,
+        userId,
+        rawText: args.text || segs.map((s) => (s.type === "speech" ? s.text : `[mem: ${s.query}]`)).join(" "),
+        normalizedText: mixed.normalizedText,
+        voiceId: mixed.voiceId,
+        voiceName: mixed.voiceName,
+        providerUsed: mixed.providerUsed,
+        modelUsed: mixed.modelUsed,
+        format: mixed.format,
+        mimeType: mixed.mimeType,
+        durationMs: mixed.durationMs,
+        charCount: mixed.charCount,
+        chunkCount: mixed.chunkCount,
+        cacheKey: mixed.cacheKey,
+        storageKey,
+        publicUrl: stored.publicUrl,
+        source: "mcp",
+        fallbackUsed: mixed.fallbackUsed,
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveGeneration(record);
+      await store.addAuditLog({
+        id: randomUUID(),
+        userId,
+        source: "mcp",
+        action: "synthesize_with_memes",
+        detail: `${mixed.voiceName} • ${mixed.usedMemes.length} mem • ${Math.round(record.durationMs / 100) / 10}s`,
+        actor,
+        createdAt: record.createdAt,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                id: record.id,
+                audioUrl: buildAudioPublicUrl(baseUrl, record),
+                durationSec: Math.round(record.durationMs / 100) / 10,
+                format: record.format,
+                providersUsed: mixed.providersUsed,
+                modelUsed: mixed.modelUsed,
+                usedMemes: mixed.usedMemes,
+                normalizedText: record.normalizedText,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
     }
   );
 

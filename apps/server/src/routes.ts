@@ -28,6 +28,18 @@ import {
 } from "./auth.js";
 import { appConfig } from "./config.js";
 import { buildAudioPublicUrl, getAllVoices, runAndPersistSynthesis } from "./mcp.js";
+import {
+  MEME_MOODS,
+  browseOrSearchMemes,
+  fetchMemeMp3Buffer,
+  hasMemeTags,
+  injectAutoMemesIntoText,
+  isValidMyInstantsSoundUrl,
+  parseInlineMemeSegments,
+  suggestMemesForText,
+  synthesizeWithMemes,
+  type MixedSegmentInput,
+} from "./memes.js";
 import { buildOpenApiSpec } from "./openapi.js";
 import type { AudioStorage } from "./storage.js";
 import type { DataStore, GenerationRecord } from "./store.js";
@@ -464,6 +476,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
         audioUrl: out.audioUrl,
         fallbackReason: out.fallbackReason,
         fromCache: out.fromCache,
+        usedMemes: "usedMemes" in out ? out.usedMemes : undefined,
         generationMs: Date.now() - t0,
       });
     } catch (err) {
@@ -569,6 +582,245 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : "Dialog xatosi." });
+    }
+  });
+
+  // === Memlar (MyInstants jonli katalog + aqlli aralashtirish) ===
+  app.get("/api/v1/memes/moods", authMw, (_req: Request, res: Response) => {
+    res.json({
+      moods: MEME_MOODS.map((m) => ({
+        id: m.id,
+        labelUz: m.labelUz,
+        labelEn: m.labelEn,
+        queries: m.queries,
+      })),
+    });
+  });
+
+  app.get("/api/v1/memes", authMw, async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q.slice(0, 80) : "";
+      const region = typeof req.query.region === "string" ? req.query.region : "us";
+      const mood = typeof req.query.mood === "string" ? req.query.mood : undefined;
+      const page = Math.max(1, Math.min(30, Number(req.query.page || 1) || 1));
+      const limit = Math.max(1, Math.min(80, Number(req.query.limit || 36) || 36));
+      const data = await browseOrSearchMemes({ query: q, region, mood, page, limit });
+      res.json({
+        ...data,
+        moods: MEME_MOODS.map((m) => ({ id: m.id, labelUz: m.labelUz, labelEn: m.labelEn })),
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "MyInstants dan memlarni yuklab bo‘lmadi.",
+      });
+    }
+  });
+
+  app.post("/api/v1/memes/suggest", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      text: z.string().min(1).max(15000),
+      maxMemes: z.number().int().min(1).max(6).optional().default(3),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
+      return;
+    }
+    try {
+      const suggestions = await suggestMemesForText(
+        parsed.data.text,
+        parsed.data.maxMemes,
+        parsed.data.region
+      );
+      res.json({ suggestions });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Mem tavsiya qilib bo‘lmadi.",
+      });
+    }
+  });
+
+  // Brauzerda CORS/hotlink muammosiz va SSRF xavfisiz MP3 preview & download proxy
+  app.get("/api/v1/memes/audio", authMw, async (req: Request, res: Response) => {
+    const url = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!isValidMyInstantsSoundUrl(url)) {
+      res.status(400).json({ error: "Noto‘g‘ri mem URL (faqat myinstants.com ruxsat etiladi)." });
+      return;
+    }
+    try {
+      const buf = await fetchMemeMp3Buffer(url);
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      if (req.query.download === "1") {
+        const safeName = (
+          (typeof req.query.name === "string" ? req.query.name : url.split("/").pop() || "meme")
+            .replace(/[^A-Za-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 60) || "meme"
+        );
+        res.setHeader("Content-Disposition", `attachment; filename="${safeName}.mp3"`);
+      }
+      const range = req.headers.range;
+      if (range) {
+        const match = range.match(/bytes=(\d*)-(\d*)/);
+        if (match) {
+          const start = match[1] ? Number(match[1]) : 0;
+          const end = match[2] ? Math.min(Number(match[2]), buf.length - 1) : buf.length - 1;
+          if (start <= end && start < buf.length) {
+            res.status(206);
+            res.setHeader("Content-Range", `bytes ${start}-${end}/${buf.length}`);
+            res.setHeader("Content-Length", String(end - start + 1));
+            res.end(buf.subarray(start, end + 1));
+            return;
+          }
+        }
+      }
+      res.setHeader("Content-Length", String(buf.length));
+      res.end(buf);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Mem audioni yuklab bo‘lmadi.",
+      });
+    }
+  });
+
+  app.post("/api/v1/tts/memes", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      text: z.string().min(1).max(30000).optional(),
+      segments: z
+        .array(
+          z.discriminatedUnion("type", [
+            z.object({
+              type: z.literal("speech"),
+              text: z.string().min(1),
+              voiceId: z.string().optional(),
+              emotion: z.string().optional(),
+              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
+            }),
+            z.object({
+              type: z.literal("meme"),
+              query: z.string().min(1),
+              maxDurationSec: z.number().min(0.8).max(10).optional(),
+              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
+            }),
+          ])
+        )
+        .min(1)
+        .max(40)
+        .optional(),
+      voiceId: z.string().optional().default("gp-m1-news"),
+      provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
+      emotion: z.string().optional().default("neutral"),
+      speed: z.number().min(0.7).max(1.3).optional().default(1.0),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      autoPlace: z.boolean().optional().default(false),
+      maxMemes: z.number().int().min(1).max(6).optional().default(3),
+      maxMemeSec: z.number().min(0.8).max(10).optional().default(4.0),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri so‘rov." });
+      return;
+    }
+
+    const auth = getAuth(req);
+    const t0 = Date.now();
+    try {
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, getBaseUrl(req), auth.userId),
+        store.listRules(auth.userId),
+      ]);
+      const defaultEmotion = resolveEmotion(parsed.data.emotion) ?? "neutral";
+      let segs: MixedSegmentInput[];
+      if (parsed.data.segments && parsed.data.segments.length > 0) {
+        segs = parsed.data.segments.map((s) =>
+          s.type === "speech"
+            ? { ...s, emotion: resolveEmotion(s.emotion) ?? defaultEmotion }
+            : s
+        );
+      } else if (parsed.data.text?.trim()) {
+        let finalText = parsed.data.text.trim();
+        if (parsed.data.autoPlace && !hasMemeTags(finalText)) {
+          const injected = await injectAutoMemesIntoText(
+            finalText,
+            parsed.data.maxMemes,
+            parsed.data.region
+          );
+          finalText = injected.text;
+        }
+        segs = parseInlineMemeSegments(finalText);
+      } else {
+        res.status(400).json({ error: "text yoki segments kiriting." });
+        return;
+      }
+
+      const mixed = await synthesizeWithMemes({
+        segments: segs,
+        defaultVoiceId: parsed.data.voiceId,
+        provider: parsed.data.provider,
+        emotion: defaultEmotion,
+        speed: parsed.data.speed,
+        format: parsed.data.format,
+        region: parsed.data.region,
+        maxMemeSec: parsed.data.maxMemeSec,
+        customRules: rules.map((r) => ({
+          pattern: r.pattern,
+          replacement: r.replacement,
+          isRegex: r.isRegex,
+          caseSensitive: r.caseSensitive,
+        })),
+        config: appConfig.provider,
+        availableVoices: voices,
+      });
+
+      const id = randomUUID();
+      const storageKey = `audio/${id}.${mixed.format}`;
+      const stored = await storage.put(storageKey, mixed.audioBuffer, mixed.mimeType);
+      const record: GenerationRecord = {
+        id,
+        userId: auth.userId,
+        rawText:
+          parsed.data.text ||
+          segs.map((s) => (s.type === "speech" ? s.text : `[mem: ${s.query}]`)).join(" "),
+        normalizedText: mixed.normalizedText,
+        voiceId: mixed.voiceId,
+        voiceName: mixed.voiceName,
+        providerUsed: mixed.providerUsed,
+        modelUsed: mixed.modelUsed,
+        format: mixed.format,
+        mimeType: mixed.mimeType,
+        durationMs: mixed.durationMs,
+        charCount: mixed.charCount,
+        chunkCount: mixed.chunkCount,
+        cacheKey: mixed.cacheKey,
+        storageKey,
+        publicUrl: stored.publicUrl,
+        source: auth.kind === "session" ? "web" : "api",
+        fallbackUsed: mixed.fallbackUsed,
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveGeneration(record);
+      await store.addAuditLog({
+        id: randomUUID(),
+        userId: auth.userId,
+        source: record.source,
+        action: "synthesize_with_memes",
+        detail: `${mixed.voiceName} • ${mixed.usedMemes.length} mem • ${Math.round(record.durationMs / 100) / 10}s`,
+        actor: auth.actor,
+        createdAt: record.createdAt,
+      });
+      res.json({
+        ...record,
+        providersUsed: mixed.providersUsed,
+        usedMemes: mixed.usedMemes,
+        generationMs: Date.now() - t0,
+        audioUrl: buildAudioPublicUrl(getBaseUrl(req), record),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Mem sintez xatosi." });
     }
   });
 

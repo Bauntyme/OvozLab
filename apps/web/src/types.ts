@@ -66,8 +66,63 @@ export interface GenerationItem {
   source: "web" | "mcp" | "api";
   fallbackUsed: boolean;
   fallbackReason?: string;
+  usedMemes?: UsedMemeInfo[];
   audioUrl: string;
   createdAt: string;
+}
+
+export type MemeRegion = "us" | "ru" | "all" | "tr" | "uk";
+
+export interface MemeMoodMeta {
+  id: string;
+  labelUz: string;
+  labelEn: string;
+}
+
+export interface MemeItem {
+  id: string;
+  slug: string;
+  title: string;
+  soundUrl: string;
+  pageUrl: string;
+  color: string;
+  region: MemeRegion;
+  moods: string[];
+  source: "myinstants";
+}
+
+export interface MemeListResponse {
+  items: MemeItem[];
+  moods: MemeMoodMeta[];
+  region: MemeRegion;
+  page: number;
+  query: string;
+  mood?: string;
+  hasMore: boolean;
+  source: "myinstants";
+  sourceUrl: string;
+}
+
+export interface UsedMemeInfo {
+  query: string;
+  title: string;
+  slug: string;
+  soundUrl: string;
+  pageUrl: string;
+  moods: string[];
+  positionIndex: number;
+  durationMs: number;
+  autoSelected: boolean;
+}
+
+export interface MemeSuggestion {
+  sentenceIndex: number;
+  sentence: string;
+  mood: string;
+  moodLabelUz: string;
+  reasonUz: string;
+  suggestedTag: string;
+  meme: MemeItem;
 }
 
 export interface NormalizeResult {

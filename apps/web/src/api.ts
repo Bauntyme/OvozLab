@@ -3,6 +3,9 @@ import type {
   AudioFormat,
   AuditLogItem,
   GenerationItem,
+  MemeListResponse,
+  MemeRegion,
+  MemeSuggestion,
   NormalizeResult,
   ProviderId,
   ProvidersResponse,
@@ -167,6 +170,41 @@ export const api = {
     req<{ ok: boolean }>(`/api/v1/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   audit: () => req<{ logs: AuditLogItem[] }>("/api/v1/audit"),
+
+  memes: (params: { q?: string; region?: MemeRegion; mood?: string; page?: number; limit?: number } = {}) => {
+    const sp = new URLSearchParams();
+    if (params.q?.trim()) sp.set("q", params.q.trim());
+    if (params.region) sp.set("region", params.region);
+    if (params.mood) sp.set("mood", params.mood);
+    if (params.page && params.page > 1) sp.set("page", String(params.page));
+    if (params.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return req<MemeListResponse>(`/api/v1/memes${qs ? `?${qs}` : ""}`);
+  },
+  suggestMemes: (text: string, maxMemes = 3, region: MemeRegion = "us") =>
+    req<{ suggestions: MemeSuggestion[] }>("/api/v1/memes/suggest", {
+      method: "POST",
+      body: JSON.stringify({ text, maxMemes, region }),
+    }),
+  synthesizeWithMemes: (payload: {
+    text: string;
+    voiceId: string;
+    provider: ProviderId;
+    emotion: string;
+    speed: number;
+    format: AudioFormat;
+    autoPlace?: boolean;
+    maxMemes?: number;
+    maxMemeSec?: number;
+  }) =>
+    req<GenerationItem>(
+      "/api/v1/tts/memes",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      150_000
+    ),
 };
 
 /** Tezkor client-side Kirill -> Lotin (editor tugmasi uchun) */

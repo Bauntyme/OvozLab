@@ -2,6 +2,13 @@ import { createHash } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../index.js";
+import {
+  hasMemeTags,
+  isValidMyInstantsSoundUrl,
+  parseInlineMemeSegments,
+  parseMyInstantsHtml,
+  resolveMemeMood,
+} from "../memes.js";
 
 describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
   it("serves health, OpenAPI 3.1, OAuth metadata, and protects /mcp", async () => {
@@ -83,8 +90,18 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     expect(toolsText).toContain("synthesize_speech");
     expect(toolsText).toContain("list_voices");
     expect(toolsText).toContain("list_emotions");
+    expect(toolsText).toContain("search_memes");
+    expect(toolsText).toContain("suggest_memes_for_text");
+    expect(toolsText).toContain("synthesize_with_memes");
     expect(toolsText).toContain("Aralash (mix) dialog");
     expect(toolsText).not.toContain("Doim Navoiy TTS GPU");
+
+    const moodsRes = await agent.get("/api/v1/memes/moods");
+    expect(moodsRes.status).toBe(200);
+    expect(moodsRes.body.moods.length).toBeGreaterThanOrEqual(8);
+
+    const ssrfRes = await agent.get("/api/v1/memes/audio?url=https://evil.example.com/a.mp3");
+    expect(ssrfRes.status).toBe(400);
 
     const emotionsRes = await agent.get("/api/v1/emotions");
     expect(emotionsRes.status).toBe(200);
@@ -193,5 +210,54 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     expect(providersRes.status).toBe(200);
     expect(typeof providersRes.body.googleEnabled).toBe("boolean");
     expect(typeof providersRes.body.passwordEnabled).toBe("boolean");
+  });
+
+  it("parses MyInstants HTML, validates sound URLs, resolves moods, and parses inline [mem:] tags", () => {
+    const sampleHtml = `
+      <div class="instant">
+        <div class="circle small-button-background" style="background-color:#FF0000;"></div>
+        <button class="small-button" onclick="play('/media/sounds/vine-boom.mp3', 'loader-1', 'vine-boom-sound-70972')" type="button"></button>
+        <a href="/ru/instant/vine-boom-sound-70972/" class="instant-link link-secondary">VINE BOOM SOUND</a>
+      </div>
+      <div class="instant">
+        <div class="circle small-button-background" style="background-color:#00AAFF;"></div>
+        <button class="small-button" onclick="play('/media/sounds/bad.mp3', 'loader-2', 'bad')" type="button"></button>
+        <a href="/ru/instant/bad/" class="instant-link link-secondary">Sad Violin &amp; Fail</a>
+      </div>
+    `;
+    const items = parseMyInstantsHtml(sampleHtml, "us");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      slug: "vine-boom-sound-70972",
+      title: "VINE BOOM SOUND",
+      soundUrl: "https://www.myinstants.com/media/sounds/vine-boom.mp3",
+      color: "#FF0000",
+    });
+    expect(items[0].moods).toContain("shock");
+    expect(items[1].title).toBe("Sad Violin & Fail");
+    expect(items[1].moods).toContain("sad");
+
+    expect(isValidMyInstantsSoundUrl("https://www.myinstants.com/media/sounds/vine-boom.mp3")).toBe(true);
+    expect(isValidMyInstantsSoundUrl("https://evil.com/media/sounds/vine-boom.mp3")).toBe(false);
+    expect(isValidMyInstantsSoundUrl("http://127.0.0.1/media/sounds/a.mp3")).toBe(false);
+
+    expect(resolveMemeMood("shok")).toBe("shock");
+    expect(resolveMemeMood("auto:kulgi")).toBe("laugh");
+    expect(resolveMemeMood("g‘amgin")).toBe("sad");
+    expect(resolveMemeMood("vine boom")).toBeUndefined();
+    expect(resolveMemeMood("bruh")).toBeUndefined();
+    expect(resolveMemeMood("fahh")).toBeUndefined();
+    expect(resolveMemeMood("cricket")).toBeUndefined();
+
+    expect(hasMemeTags("Salom! [mem: vine boom] Zo'r!")).toBe(true);
+    expect(hasMemeTags("Oddiy matn [kulib]")).toBe(false);
+    const segs = parseInlineMemeSegments("Salom! [mem: vine boom] Keyin [mem: auto] Tayyor.");
+    expect(segs).toEqual([
+      { type: "speech", text: "Salom!", pauseAfterMs: 120 },
+      { type: "meme", query: "vine boom", pauseAfterMs: 160 },
+      { type: "speech", text: "Keyin", pauseAfterMs: 120 },
+      { type: "meme", query: "auto", pauseAfterMs: 160 },
+      { type: "speech", text: "Tayyor.", pauseAfterMs: 0 },
+    ]);
   });
 });
