@@ -3,7 +3,6 @@ import {
   Check,
   Copy,
   Download,
-  ExternalLink,
   Loader2,
   Pause,
   Play,
@@ -58,7 +57,6 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
   const [activeQuery, setActiveQuery] = useState("");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [sourceUrl, setSourceUrl] = useState("https://www.myinstants.com/ru/index/us/");
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -82,7 +80,6 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
           limit: 36,
         });
         setMoods(res.moods || []);
-        setSourceUrl(res.sourceUrl);
         setHasMore(res.hasMore);
         setPage(res.page);
         setItems((prev) => {
@@ -178,24 +175,15 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full border border-[#E85D2F]/30 bg-[#E85D2F]/10 text-[10.5px] font-mono uppercase tracking-[0.06em] text-[#F5B097]">
             <Volume2 className="h-3 w-3" />
-            MyInstants Live · Memlar katalogi
+            OvozLab · Memlar katalogi
           </div>
           <h2 className="text-2xl sm:text-[26px] font-semibold tracking-[-0.03em] text-white">
             Memlar & Ovozli effektlar
           </h2>
           <p className="text-[13px] text-zinc-400 max-w-2xl">
-            Barcha mashhur memlar jonli ravishda{" "}
-            <a
-              href={sourceUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-zinc-200 underline decoration-white/25 hover:decoration-[#E85D2F] inline-flex items-center gap-1"
-            >
-              myinstants.com
-              <ExternalLink className="h-3 w-3" />
-            </a>{" "}
-            dan olinadi. Studioga <code className="font-mono text-[#F5B097]">[mem: nom]</code> qilib
-            qo‘shing yoki ChatGPT’ga “o‘zing mos joyiga mem qo‘y” deng.
+            Barcha mashhur mem ovozlarni jonli qidiring va tinglang. Studioga{" "}
+            <code className="font-mono text-[#F5B097]">[mem: nom]</code> qilib qo‘shing yoki
+            ChatGPT’ga “o‘zing mos joyiga mem qo‘y” deng.
           </p>
         </div>
 
@@ -385,7 +373,7 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  {/* Tactile MyInstants Pad Button */}
+                  {/* Tactile Meme Pad Button */}
                   <button
                     onClick={() => togglePlay(item)}
                     aria-label={isPlaying ? "To‘xtatish" : `${item.title} eshitish`}

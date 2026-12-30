@@ -177,7 +177,7 @@ export function buildOpenApiSpec(baseUrl: string) {
       "/api/v1/memes": {
         get: {
           operationId: "searchMemes",
-          summary: "MyInstants (ru/index/us) mem ovozlarini qidirish va ko'rish",
+          summary: "OvozLab Memlar katalogidan ovozli memlarni qidirish va ko'rish",
           parameters: [
             { name: "q", in: "query", schema: { type: "string" } },
             { name: "region", in: "query", schema: { type: "string", enum: ["us", "ru", "all", "tr", "uk"], default: "us" } },
@@ -213,7 +213,7 @@ export function buildOpenApiSpec(baseUrl: string) {
       "/api/v1/tts/memes": {
         post: {
           operationId: "synthesizeWithMemes",
-          summary: "O'zbekcha ovoz + MyInstants memlarini bitta tiniq audio faylga birlashtirish",
+          summary: "O'zbekcha ovoz + Memlar katalogi ovozlarini bitta tiniq audio faylga birlashtirish",
           requestBody: {
             required: true,
             content: {

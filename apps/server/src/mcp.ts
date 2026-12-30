@@ -323,7 +323,7 @@ export function createOvozLabMcpServer(
   const server = new McpServer(
     {
       name: "ovozlab-uzbek-tts",
-      version: "1.0.0",
+      version: "1.2.0",
     },
     {
       instructions: [
@@ -348,11 +348,11 @@ export function createOvozLabMcpServer(
         "- Dialogda har bir qatorga alohida emotion bering (masalan, qator 1: 'angry', qator 2: 'heartbroken', hikoyachi: 'drama').",
         "- Barcha mavjud hissiyotlarni ko'rish uchun list_emotions tool'ini chaqiring.",
         "",
-        "MEMLAR (MYINSTANTS.COM — ALOHIDA KATALOG):",
-        "- Manba: https://www.myinstants.com/ru/index/us/ (va butun MyInstants jonli qidiruvi).",
-        "- Agar foydalanuvchi ANIQ mem nomini aytsa (masalan: 'vine boom qo'y', 'oxiriga bruh qo'sh', 'sad violin', 'metal pipe', 'emotional damage') → avval search_memes bilan aniq memni tekshirishingiz yoki to'g'ridan-to'g'ri synthesize_with_memes tool'ida segments yoki [mem: vine boom] yozishingiz mumkin.",
+        "MEMLAR (OVOZLAB MEMLAR KATALOGI):",
+        "- Agar foydalanuvchi ANIQ mem nomini aytsa (masalan: 'vine boom qo'y', 'Dexter meme qo'sh', 'oxiriga bruh qo'sh', 'sad violin', 'metal pipe', 'emotional damage') → avval search_memes bilan aniq memni tekshirishingiz yoki to'g'ridan-to'g'ri synthesize_with_memes tool'ida segments yoki [mem: Dexter meme] yozishingiz mumkin.",
         "- Agar foydalanuvchi 'o'zing mem qo'y mos joyiga' / 'mos memlar bilan qil' desa → suggest_memes_for_text bilan matn uchun eng mos memlarni toping YOKI synthesize_with_memes tool'ini autoPlace=true (yoki matn ichiga [mem: shock], [mem: kulgi], [mem: fail], [mem: sad], [mem: drama], [mem: auto] qo'yib) chaqiring! Odatda qisqa video uchun 1–3 ta eng mos mem yetarli — har gapga qo'yib yubormang.",
         "- Video/ovoz senariysida istalgan joyga memni qo'shish uchun synthesize_with_memes segments massividan foydalaning: [{type:'speech', text:'...', voiceId:'gp-m1-news'}, {type:'meme', query:'vine boom'}, {type:'speech', text:'...'}].",
+        "- Shuningdek oddiy synthesize_speech ichida ham [mem: Dexter meme] yoki [mem: auto] teglar ishlaydi.",
         "- Javobda audio havola bilan birga qaysi memlar (usedMemes) qaysi joyga qo'shilganini ham qisqa ko'rsating.",
       ].join("\n"),
     }
@@ -445,7 +445,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_speech",
-    "O'zbekcha matnni audio faylga aylantiradi. 2 ta alohida katalog: 1) Gapiring v2 (24/7 CPU): gp-m1-news (Akmal), gp-m1-book (Temur), gp-m1-article (Javohir), gp-m1-formal (Bekzod), gp-m1-calm (Otabek), gp-f1-news (Laylo), gp-f1-book (Kamola), gp-f1-warm (Shahnoza), gp-f1-tale (Ziyoda), gp-f1-formal (Dilnoza); 2) Navoiy TTS (GPU): hf-nilufar (Nilufar), hf-sevara (Sevara), hf-davron (Davron), hf-umid (Umid). voiceId ga ID, ovoz ismi ('Umid', 'Nilufar', 'Laylo') yoki katalog nomi ('gapiring', 'gapiring-female', 'navoiy', 'navoiy-male') yozish mumkin; doim provider='auto' qoldiring.",
+    "O'zbekcha matnni audio faylga aylantiradi ([mem: vine boom], [mem: Dexter meme], [mem: auto] mem teglarini ham qo'llab-quvvatlaydi). 2 ta alohida katalog: 1) Gapiring v2 (24/7 CPU): gp-m1-news (Akmal), gp-m1-book (Temur), gp-m1-article (Javohir), gp-m1-formal (Bekzod), gp-m1-calm (Otabek), gp-f1-news (Laylo), gp-f1-book (Kamola), gp-f1-warm (Shahnoza), gp-f1-tale (Ziyoda), gp-f1-formal (Dilnoza); 2) Navoiy TTS (GPU): hf-nilufar (Nilufar), hf-sevara (Sevara), hf-davron (Davron), hf-umid (Umid). voiceId ga ID, ovoz ismi ('Umid', 'Nilufar', 'Laylo') yoki katalog nomi ('gapiring', 'gapiring-female', 'navoiy', 'navoiy-male') yozish mumkin; doim provider='auto' qoldiring.",
     {
       text: z.string().min(1).max(50000),
       voiceId: z
@@ -712,7 +712,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "search_memes",
-    "MyInstants (https://www.myinstants.com/ru/index/us/) dan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi.",
+    "OvozLab Memlar katalogidan jonli mem ovozlarni qidiradi yoki trend ro'yxatini qaytaradi. Foydalanuvchi aniq mem nomini aytsa ('dexter', 'vine boom', 'bruh', 'sad violin', 'emotional damage') yoki kategoriya so'rasa ('shok', 'kulgi', 'fail', 'drama', 'sirli', 'galaba', 'cringe') shu tool ishlatiladi.",
     {
       query: z.string().optional().describe("Aniq mem nomi yoki kalit so'z (masalan: 'vine boom', 'bruh', 'sad violin'). Bo'sh bo'lsa trend ro'yxati."),
       region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
@@ -756,7 +756,7 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "suggest_memes_for_text",
-    "Berilgan o'zbekcha matn/video senariysini tahlil qilib, qaysi gapdan keyin qaysi MyInstants mem ovozi eng mos tushishini tavsiya qiladi ('o'zing mos joyiga mem qo'y' so'rovlari uchun).",
+    "Berilgan o'zbekcha matn/video senariysini tahlil qilib, qaysi gapdan keyin qaysi mem ovozi eng mos tushishini tavsiya qiladi ('o'zing mos joyiga mem qo'y' so'rovlari uchun).",
     {
       text: z.string().min(1).max(10000),
       maxMemes: z.number().int().min(1).max(6).optional().default(3),
@@ -777,33 +777,32 @@ export function createOvozLabMcpServer(
 
   server.tool(
     "synthesize_with_memes",
-    "O'zbekcha ovoz (Gapiring yoki Navoiy) bilan MyInstants mem ovozlarini BITTA tiniq audio faylga birlashtiradi! 3 usulda ishlaydi: 1) text ichiga [mem: vine boom] / [mem: bruh] / [mem: kulgi] / [mem: auto] qo'ying; 2) autoPlace=true bering — server o'zi mos joylarga mos memlarni joylaydi; 3) segments massivida nutq va mem ketma-ketligini aniq belgilang (har bir speech qatoriga alohida voiceId/emotion berish mumkin!).",
+    "O'zbekcha ovoz (Gapiring yoki Navoiy) bilan Memlar katalogidagi ovozlarni BITTA tiniq audio faylga birlashtiradi! 3 usulda ishlaydi: 1) text ichiga [mem: vine boom] / [mem: Dexter meme] / [mem: bruh] / [mem: kulgi] / [mem: auto] qo'ying; 2) autoPlace=true bering — server o'zi mos joylarga mos memlarni joylaydi; 3) segments massivida nutq va mem ketma-ketligini aniq belgilang (har bir speech qatoriga alohida voiceId/emotion berish mumkin!).",
     {
       text: z.string().min(1).max(30000).optional(),
       segments: z
         .array(
-          z.discriminatedUnion("type", [
-            z.object({
-              type: z.literal("speech"),
-              text: z.string().min(1),
-              voiceId: z.string().optional(),
-              emotion: EMOTION_INPUT_SCHEMA,
-              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
-            }),
-            z.object({
-              type: z.literal("meme"),
-              query: z.string().min(1).describe("Aniq mem nomi ('vine boom', 'bruh'), MyInstants soundUrl, yoki 'auto' / 'shok' / 'kulgi' / 'fail' / 'sad' / 'drama'."),
-              maxDurationSec: z.number().min(0.8).max(10).optional().default(4.0),
-              pauseAfterMs: z.number().int().min(0).max(2000).optional(),
-            }),
-          ])
+          z.object({
+            type: z.enum(["speech", "meme"]).describe("'speech' (ovoz) yoki 'meme' (mem ovozi)"),
+            text: z.string().optional().describe("type='speech' bo'lganda o'qiladigan matn"),
+            query: z.string().optional().describe("type='meme' bo'lganda aniq mem nomi ('Dexter meme', 'vine boom', 'bruh') yoki 'auto' / 'shok' / 'kulgi' / 'fail' / 'sad' / 'drama'"),
+            voiceId: z.string().optional().describe("type='speech' uchun ixtiyoriy ovoz ID"),
+            emotion: z.string().optional().describe("type='speech' uchun ixtiyoriy hissiyot"),
+            maxDurationSec: z.number().min(0.8).max(10).optional().describe("type='meme' uchun maksimal uzunlik (sekund)"),
+            pauseAfterMs: z.number().int().min(0).max(2000).optional().describe("Keyingi bo'lakgacha pauza (ms)"),
+          })
         )
         .min(1)
         .max(40)
-        .optional(),
+        .optional()
+        .describe("Ketma-ket nutq va mem bo'laklari ro'yxati (tekis JSON format — ChatGPT MCP bilan 100% mos)."),
       voiceId: z.string().optional().default("gp-m1-news"),
       provider: z.enum(["auto", "gapiring", "hf_space", "elevenlabs"]).optional().default("auto"),
-      emotion: EMOTION_INPUT_SCHEMA.default("neutral"),
+      emotion: z
+        .string()
+        .optional()
+        .default("neutral")
+        .describe("Hissiyot/drama rejimi: drama, suspense, heartbroken, heroic, monologue, romantic, storyteller, fearful, sceptical, warm, happy, calm, serious, angry, sad, neutral..."),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
       format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
       autoPlace: z.boolean().optional().default(false).describe("true bo'lsa va text ichida [mem: ...] bo'lmasa, mos joylarga avtomatik mem qo'yadi."),
@@ -820,11 +819,29 @@ export function createOvozLabMcpServer(
 
       let segs: MixedSegmentInput[];
       if (args.segments && args.segments.length > 0) {
-        segs = args.segments.map((s) =>
-          s.type === "speech"
-            ? { ...s, emotion: resolveEmotion(s.emotion) ?? defaultEmotion }
-            : s
-        );
+        segs = args.segments
+          .map((s): MixedSegmentInput | null => {
+            if (s.type === "speech") {
+              const t = (s.text || "").trim();
+              if (!t) return null;
+              return {
+                type: "speech",
+                text: t,
+                voiceId: s.voiceId,
+                emotion: resolveEmotion(s.emotion) ?? defaultEmotion,
+                pauseAfterMs: s.pauseAfterMs,
+              };
+            }
+            const q = (s.query || s.text || "").trim();
+            if (!q) return null;
+            return {
+              type: "meme",
+              query: q,
+              maxDurationSec: s.maxDurationSec,
+              pauseAfterMs: s.pauseAfterMs,
+            };
+          })
+          .filter((s): s is MixedSegmentInput => s !== null);
       } else if (args.text?.trim()) {
         let finalText = args.text.trim();
         if (args.autoPlace && !hasMemeTags(finalText)) {

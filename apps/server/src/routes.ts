@@ -611,7 +611,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       });
     } catch (err) {
       res.status(502).json({
-        error: err instanceof Error ? err.message : "MyInstants dan memlarni yuklab bo‘lmadi.",
+        error: err instanceof Error ? err.message : "Memlarni yuklab bo‘lmadi.",
       });
     }
   });
@@ -645,7 +645,7 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
   app.get("/api/v1/memes/audio", authMw, async (req: Request, res: Response) => {
     const url = typeof req.query.url === "string" ? req.query.url.trim() : "";
     if (!isValidMyInstantsSoundUrl(url)) {
-      res.status(400).json({ error: "Noto‘g‘ri mem URL (faqat myinstants.com ruxsat etiladi)." });
+      res.status(400).json({ error: "Noto‘g‘ri mem manzili." });
       return;
     }
     try {

@@ -836,7 +836,7 @@ export function StudioPage({
               className="w-full flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06] text-left cursor-pointer"
             >
               <span className="text-[12px] text-zinc-300 leading-snug pr-2">
-                Mos joylarga o‘zi mem qo‘shsin (MyInstants)
+                Mos joylarga o‘zi mem qo‘shsin (Avto SFX)
               </span>
               <span
                 className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
