@@ -33,7 +33,7 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       id: "1",
       speaker: "Akmal",
       voiceId: defaultMale,
-      emotion: "serious",
+      emotion: "neutral",
       text: "Assalomu alaykum. Bugun OvozLab studiyasidagi ikkita alohida katalogni ko‘rib chiqamiz.",
       pauseAfterMs: 450,
     },
@@ -41,8 +41,8 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
       id: "2",
       speaker: "Laylo",
       voiceId: defaultFemale,
-      emotion: "warm",
-      text: "Gapiring v2 o‘zbekcha 24/7 diktor, Navoiy TTS GPU esa hissiyot va ovoz klonlash uchun.",
+      emotion: "neutral",
+      text: "Gapiring v2 Large tiniq diktor va drama uchun, Navoiy TTS GPU esa alohida hissiyot va klonlash uchun.",
       pauseAfterMs: 450,
     },
   ]);
@@ -86,16 +86,16 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
         id: String(Date.now()),
         speaker: "Hikoyachi",
         voiceId: defaultMale,
-        emotion: "suspense",
-        text: "Tungi shahar jimjit edi... [pauza: 0.6s] Ammo o‘sha eshik ortida kimdir kutayotganini ikkisi ham bilmasdi.",
+        emotion: "drama",
+        text: "Tungi shahar jimjit edi. Ammo o‘sha eshik ortida kimdir kutayotganini ikkisi ham bilmasdi.",
         pauseAfterMs: 650,
       },
       {
         id: String(Date.now() + 1),
         speaker: "Laylo",
         voiceId: defaultFemale,
-        emotion: "fearful",
-        text: "Eshitdingmi? [nafas] Bu safar qayta olmaymiz... endi juda kech!",
+        emotion: "suspense",
+        text: "Eshitdingmi? Bu safar qayta olmaymiz. Endi juda kech!",
         pauseAfterMs: 550,
       },
       {
@@ -258,28 +258,64 @@ export function DialoguePage({ voices, onGenerated }: DialoguePageProps) {
                   className="rounded-md border border-white/[0.08] bg-[#0B0B0C] px-2 py-1.5 text-[11.5px] text-zinc-200 focus:outline-none focus:border-white/25"
                   title="Qator hissiyoti"
                 >
-                  <optgroup label="Drama & Kino">
-                    <option value="drama">Drama</option>
-                    <option value="suspense">Sirli / Tarang</option>
-                    <option value="heartbroken">Tragik / Ezilib</option>
-                    <option value="heroic">Qahramonona</option>
-                    <option value="monologue">Monolog</option>
-                    <option value="romantic">Romantik</option>
-                    <option value="storyteller">Hikoyachi</option>
-                    <option value="fearful">Qo‘rquv</option>
-                    <option value="sceptical">Shubhali</option>
-                  </optgroup>
-                  <optgroup label="Asosiy">
-                    <option value="warm">Iliq</option>
-                    <option value="happy">Xursand</option>
-                    <option value="calm">Sokin</option>
-                    <option value="serious">Jiddiy</option>
-                    <option value="angry">Jahldor</option>
-                    <option value="sad">Xafa</option>
-                    <option value="worried">Xavotirli</option>
-                    <option value="laughs">Kulib</option>
-                    <option value="neutral">Neytral</option>
-                  </optgroup>
+                  {isNavoiy ? (
+                    <optgroup label="Navoiy TTS (GPU)">
+                      <option value="warm">Iliq / Mehribon</option>
+                      <option value="calm">Sokin</option>
+                      <option value="happy">Xursand</option>
+                      <option value="excited">Jo‘shqin</option>
+                      <option value="drama">Drama</option>
+                      <option value="sad">Xafa / Tragik</option>
+                      <option value="angry">Jahldor</option>
+                      <option value="surprised">Hayratda</option>
+                      <option value="whisper">Pichirlab</option>
+                      <option value="worried">Xavotirli / Sirli</option>
+                      <option value="tired">Charchagan</option>
+                      <option value="sceptical">Shubhali</option>
+                    </optgroup>
+                  ) : (
+                    <>
+                      <optgroup label="Asl xarakter">
+                        <option value="neutral">Asl xarakter</option>
+                      </optgroup>
+                      <optgroup label="Drama & Kino">
+                        <option value="drama">Drama / Kino</option>
+                        <option value="storyteller">Hikoyachi / Ertak</option>
+                        <option value="heroic">Qahramonona / Epik</option>
+                        <option value="monologue">Monolog</option>
+                        <option value="suspense">Sirli / Tarang</option>
+                        <option value="heartbroken">Tragik / Ezilib</option>
+                        <option value="romantic">Romantik</option>
+                        <option value="fearful">Qo‘rquv</option>
+                        <option value="sceptical">Shubhali</option>
+                      </optgroup>
+                      <optgroup label="Asosiy">
+                        <option value="warm">Iliq</option>
+                        <option value="happy">Xursand</option>
+                        <option value="calm">Sokin</option>
+                        <option value="serious">Jiddiy</option>
+                        <option value="empathetic">Hamdart</option>
+                        <option value="persuasive">Ishontiruvchi</option>
+                        <option value="excited">Jo‘shqin</option>
+                        <option value="whisper">Mayin / Yumshoq</option>
+                      </optgroup>
+                      <optgroup label="Jonli hissiyotlar">
+                        <option value="laughs">Kulib</option>
+                        <option value="joking">Hazilkash</option>
+                        <option value="curious">Qiziquvchan</option>
+                        <option value="grateful">Minnatdor</option>
+                        <option value="surprised">Hayratda</option>
+                        <option value="worried">Xavotirli</option>
+                        <option value="sad">Xafa</option>
+                        <option value="tired">Charchagan</option>
+                        <option value="confused">Hayron</option>
+                        <option value="hurried">Shoshilib</option>
+                        <option value="irritated">Asabiy</option>
+                        <option value="angry">Jahldor</option>
+                        <option value="elderly">Keksa (ovoz o‘zgaradi)</option>
+                      </optgroup>
+                    </>
+                  )}
                 </select>
                 <span
                   className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono uppercase tracking-[0.06em] ${

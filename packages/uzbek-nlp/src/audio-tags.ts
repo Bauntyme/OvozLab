@@ -39,45 +39,50 @@ export interface EmotionMeta {
   labelUz: string;
   labelEn: string;
   descriptionUz: string;
+  /** Qaysi kataloglarda to'g'ridan-to'g'ri qo'llab-quvvatlanadi */
+  catalogs: readonly ("gapiring_uz" | "navoiy_uz")[];
 }
+
+const GP_ONLY = ["gapiring_uz"] as const;
+const BOTH = ["gapiring_uz", "navoiy_uz"] as const;
 
 export const EMOTION_CATALOG: readonly EmotionMeta[] = [
   // === Drama & Kino ===
-  { key: "drama", group: "drama", labelUz: "Drama / Kino", labelEn: "Dramatic / Cinema", descriptionUz: "Chuqur hissiyotli teatr va kino ohangi, jonli pauzalar bilan." },
-  { key: "suspense", group: "drama", labelUz: "Sirli / Tarang", labelEn: "Suspense / Tense", descriptionUz: "Triller va sirli hikoyalar uchun bosim va kutilmagan pauzali ohang." },
-  { key: "heartbroken", group: "drama", labelUz: "Yurakdan ezilib (Tragik)", labelEn: "Heartbroken / Tragic", descriptionUz: "G‘amgin, xo‘rsinishli va chuqur dramatik nutq." },
-  { key: "heroic", group: "drama", labelUz: "Qahramonona / Epik", labelEn: "Heroic / Epic", descriptionUz: "Salmoqli, sekinroq, ishontiruvchi epik treyler ohangi." },
-  { key: "monologue", group: "drama", labelUz: "Monolog / Ichki ovoz", labelEn: "Monologue", descriptionUz: "O‘ychan, sekin nafasli, chuqur ichki monolog." },
-  { key: "romantic", group: "drama", labelUz: "Romantik / Mayin", labelEn: "Romantic / Soft", descriptionUz: "Iliq, sekin va yaqin samimiy ohang." },
-  { key: "storyteller", group: "drama", labelUz: "Hikoyachi / Ertak", labelEn: "Storyteller / Tale", descriptionUz: "Ifodali hikoya, doston va ertaklar uchun tabiiy ritm." },
-  { key: "fearful", group: "drama", labelUz: "Qo‘rquv / Vahima", labelEn: "Fearful / Anxious", descriptionUz: "Xavotir va tez nafasli dramatik keskinlik." },
-  { key: "sceptical", group: "drama", labelUz: "Shubhali / Kinoyali", labelEn: "Sceptical / Ironic", descriptionUz: "Shubha va yengil kinoya bilan aytilgan dialog ohangi." },
+  { key: "drama", group: "drama", labelUz: "Drama / Kino (Hikoya)", labelEn: "Dramatic / Cinema", descriptionUz: "Gapiring Large v2 narrator/tale: ovoz kimligi o‘zgarmasdan chuqur, teatr va kino ohangi.", catalogs: BOTH },
+  { key: "storyteller", group: "drama", labelUz: "Hikoyachi / Ertak", labelEn: "Storyteller / Tale", descriptionUz: "Audiokitob, ertak va dostonlar uchun ravon, ifodali ohang.", catalogs: GP_ONLY },
+  { key: "heroic", group: "drama", labelUz: "Qahramonona / Epik", labelEn: "Heroic / Epic", descriptionUz: "Salmoqli, kuchli va ishontiruvchi treyler ohangi.", catalogs: GP_ONLY },
+  { key: "monologue", group: "drama", labelUz: "Monolog / Ichki ovoz", labelEn: "Monologue", descriptionUz: "O‘ychan, sekinroq, barqaror narrator/book ovozi.", catalogs: GP_ONLY },
+  { key: "suspense", group: "drama", labelUz: "Sirli / Tarang", labelEn: "Suspense / Tense", descriptionUz: "Triller va sirli hikoyalar uchun keskin, xavotirli ohang.", catalogs: GP_ONLY },
+  { key: "heartbroken", group: "drama", labelUz: "Yurakdan ezilib (Tragik)", labelEn: "Heartbroken / Tragic", descriptionUz: "G‘amgin, chuqur dramatik kechinma (ohang pastroq va hissiyotli).", catalogs: GP_ONLY },
+  { key: "romantic", group: "drama", labelUz: "Romantik / Mayin", labelEn: "Romantic / Soft", descriptionUz: "Yaqin, iliq va yumshoq samimiy ohang.", catalogs: GP_ONLY },
+  { key: "fearful", group: "drama", labelUz: "Qo‘rquv / Vahima", labelEn: "Fearful / Anxious", descriptionUz: "Xavotir va keskin hayajonli ohang.", catalogs: GP_ONLY },
+  { key: "sceptical", group: "drama", labelUz: "Shubhali / Kinoyali", labelEn: "Sceptical / Ironic", descriptionUz: "Shubha va yengil kinoya bilan aytilgan dialog ohangi.", catalogs: BOTH },
 
   // === Asosiy ===
-  { key: "warm", group: "core", labelUz: "Iliq / Mehribon", labelEn: "Warm", descriptionUz: "Samimiy va iliq suhbat ohangi." },
-  { key: "happy", group: "core", labelUz: "Xursand / Quvnoq", labelEn: "Cheerful", descriptionUz: "Yorug‘, quvnoq va ijobiy ohang." },
-  { key: "calm", group: "core", labelUz: "Sokin / Vazmin", labelEn: "Calm", descriptionUz: "Xotirjam, tekis va ravon nutq." },
-  { key: "serious", group: "core", labelUz: "Jiddiy / Diktor", labelEn: "Serious", descriptionUz: "Yangiliklar va rasmiy maqolalar uchun aniq diksiya." },
-  { key: "empathetic", group: "core", labelUz: "Hamdart / Samimiy", labelEn: "Empathetic", descriptionUz: "Tushunadigan, yumshoq qo‘llab-quvvatlovchi ohang." },
-  { key: "persuasive", group: "core", labelUz: "Ishontiruvchi", labelEn: "Persuasive", descriptionUz: "Taqdimot, reklama va kuchli nutq uchun." },
-  { key: "excited", group: "core", labelUz: "Jo‘shqin / Hayajonli", labelEn: "Excited", descriptionUz: "Tezroq va baland energiyali nutq." },
-  { key: "whisper", group: "core", labelUz: "Mayin / Pichirlab", labelEn: "Whisper / Soothing", descriptionUz: "Pastroq, yaqin va mayin ohang." },
-  { key: "neutral", group: "core", labelUz: "Neytral", labelEn: "Neutral", descriptionUz: "Tabiiy muvozanatli ohang." },
+  { key: "neutral", group: "core", labelUz: "Asl xarakter (Ovozning o‘zi)", labelEn: "Voice Default", descriptionUz: "Tanlangan ovozning o‘z tabiiy roli va uslubini saqlaydi.", catalogs: GP_ONLY },
+  { key: "warm", group: "core", labelUz: "Iliq / Mehribon", labelEn: "Warm", descriptionUz: "Samimiy va iliq suhbat ohangi.", catalogs: BOTH },
+  { key: "happy", group: "core", labelUz: "Xursand / Quvnoq", labelEn: "Cheerful", descriptionUz: "Yorug‘, quvnoq va ijobiy ohang.", catalogs: BOTH },
+  { key: "calm", group: "core", labelUz: "Sokin / Vazmin", labelEn: "Calm", descriptionUz: "Xotirjam, tekis va ravon nutq.", catalogs: BOTH },
+  { key: "serious", group: "core", labelUz: "Jiddiy / Diktor", labelEn: "Serious", descriptionUz: "Yangiliklar va rasmiy maqolalar uchun aniq diksiya.", catalogs: GP_ONLY },
+  { key: "empathetic", group: "core", labelUz: "Hamdart / Samimiy", labelEn: "Empathetic", descriptionUz: "Tushunadigan, yumshoq qo‘llab-quvvatlovchi ohang.", catalogs: GP_ONLY },
+  { key: "persuasive", group: "core", labelUz: "Ishontiruvchi", labelEn: "Persuasive", descriptionUz: "Taqdimot, reklama va kuchli nutq uchun.", catalogs: GP_ONLY },
+  { key: "excited", group: "core", labelUz: "Jo‘shqin / Hayajonli", labelEn: "Excited", descriptionUz: "Tezroq va baland energiyali nutq.", catalogs: BOTH },
+  { key: "whisper", group: "core", labelUz: "Mayin / Yumshoq (Pichir)", labelEn: "Soft / Whisper", descriptionUz: "Gapiring’da yumshoq ohang; Navoiy GPU’da pichirlab o‘qish.", catalogs: BOTH },
 
   // === Jonli inson hissiyotlari ===
-  { key: "laughs", group: "human", labelUz: "Kulib / Hazil", labelEn: "Laughs", descriptionUz: "Kulgi aralash yengil va jonli nutq." },
-  { key: "joking", group: "human", labelUz: "Hazilkash", labelEn: "Joking", descriptionUz: "O‘ynoqi, hazil-mutoyiba ohangi." },
-  { key: "curious", group: "human", labelUz: "Qiziquvchan", labelEn: "Curious", descriptionUz: "Savol beruvchi, jonli qiziqish ohangi." },
-  { key: "grateful", group: "human", labelUz: "Minnatdor", labelEn: "Grateful", descriptionUz: "Chuqur rahmat va minnatdorlik ohangi." },
-  { key: "surprised", group: "human", labelUz: "Hayratda", labelEn: "Surprised", descriptionUz: "Kutilmagan ajablanish ohangi." },
-  { key: "worried", group: "human", labelUz: "Xavotirli", labelEn: "Worried", descriptionUz: "Tashvish va bezovtalik aralash nutq." },
-  { key: "sad", group: "human", labelUz: "Xafa / G‘amgin", labelEn: "Sad", descriptionUz: "Tushkun va mungli ohang." },
-  { key: "tired", group: "human", labelUz: "Charchagan", labelEn: "Tired", descriptionUz: "Sekin, og‘ir nafasli toliqqan ovoz." },
-  { key: "confused", group: "human", labelUz: "Hayron / Ikkilanib", labelEn: "Confused", descriptionUz: "Ikkilanish va tushunmaslik ohangi." },
-  { key: "hurried", group: "human", labelUz: "Shoshilib", labelEn: "Hurried", descriptionUz: "Shoshilinch, tez aytilgan gap." },
-  { key: "irritated", group: "human", labelUz: "Asabiy / Norozi", labelEn: "Irritated", descriptionUz: "Keskin, norozi ohang." },
-  { key: "angry", group: "human", labelUz: "Jahldor", labelEn: "Angry", descriptionUz: "Kuchli g‘azab va keskinlik ohangi." },
-  { key: "elderly", group: "human", labelUz: "Keksaroq / Hikmatli", labelEn: "Elderly", descriptionUz: "Vazmin, keksa hikmatli inson ohangi." },
+  { key: "laughs", group: "human", labelUz: "Kulib / Hazil", labelEn: "Laughs", descriptionUz: "Kulgi aralash yengil va jonli nutq.", catalogs: GP_ONLY },
+  { key: "joking", group: "human", labelUz: "Hazilkash", labelEn: "Joking", descriptionUz: "O‘ynoqi, hazil-mutoyiba ohangi.", catalogs: GP_ONLY },
+  { key: "curious", group: "human", labelUz: "Qiziquvchan", labelEn: "Curious", descriptionUz: "Savol beruvchi, jonli qiziqish ohangi.", catalogs: GP_ONLY },
+  { key: "grateful", group: "human", labelUz: "Minnatdor", labelEn: "Grateful", descriptionUz: "Chuqur rahmat va minnatdorlik ohangi.", catalogs: GP_ONLY },
+  { key: "surprised", group: "human", labelUz: "Hayratda", labelEn: "Surprised", descriptionUz: "Kutilmagan ajablanish ohangi.", catalogs: BOTH },
+  { key: "worried", group: "human", labelUz: "Xavotirli", labelEn: "Worried", descriptionUz: "Tashvish va bezovtalik aralash nutq.", catalogs: BOTH },
+  { key: "sad", group: "human", labelUz: "Xafa / G‘amgin", labelEn: "Sad", descriptionUz: "Tushkun va mungli ohang.", catalogs: BOTH },
+  { key: "tired", group: "human", labelUz: "Charchagan", labelEn: "Tired", descriptionUz: "Sekin, og‘ir toliqqan ovoz.", catalogs: BOTH },
+  { key: "confused", group: "human", labelUz: "Hayron / Ikkilanib", labelEn: "Confused", descriptionUz: "Ikkilanish va tushunmaslik ohangi.", catalogs: GP_ONLY },
+  { key: "hurried", group: "human", labelUz: "Shoshilib", labelEn: "Hurried", descriptionUz: "Shoshilinch, tez aytilgan gap.", catalogs: GP_ONLY },
+  { key: "irritated", group: "human", labelUz: "Asabiy / Norozi", labelEn: "Irritated", descriptionUz: "Keskin, norozi ohang.", catalogs: GP_ONLY },
+  { key: "angry", group: "human", labelUz: "Jahldor", labelEn: "Angry", descriptionUz: "Kuchli g‘azab va keskinlik ohangi.", catalogs: BOTH },
+  { key: "elderly", group: "human", labelUz: "Keksa (ovoz o‘zgaradi)", labelEn: "Elderly", descriptionUz: "Keksa inson tembri bilan o‘qiydi (ovoz yoshini o‘zgartiradi).", catalogs: GP_ONLY },
 ] as const;
 
 export const DRAMA_EMOTIONS = new Set<EmotionKey>([

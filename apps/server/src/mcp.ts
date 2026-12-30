@@ -377,7 +377,7 @@ export function createOvozLabMcpServer(
         .default("auto")
         .describe("Tavsiya: 'auto' — voiceId qaysi katalogga tegishli bo'lsa o'sha dvigatel qat'iy ishlatiladi."),
       model: z.string().optional(),
-      emotion: EMOTION_INPUT_SCHEMA.default("warm"),
+      emotion: EMOTION_INPUT_SCHEMA.default("neutral"),
       speed: z.number().min(0.7).max(1.3).optional().default(1.0),
       naturalPauses: z.boolean().optional().default(false),
       normalizeStyle: z.enum(["literary", "conversational"]).optional().default("literary"),
@@ -385,7 +385,7 @@ export function createOvozLabMcpServer(
       scriptMode: z.enum(["auto", "latin", "cyrillic"]).optional().default("auto"),
     },
     async (args) => {
-      const resolvedEmotion = resolveEmotion(args.emotion) ?? "warm";
+      const resolvedEmotion = resolveEmotion(args.emotion) ?? "neutral";
       const out = await runAndPersistSynthesis({
         store,
         storage,

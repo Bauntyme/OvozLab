@@ -99,12 +99,10 @@ const EMOTIONAL_ONLY_MAP: Partial<Record<EmotionKey, { manner: string; pauseSec?
   hurried: { manner: "hurried", pauseSec: 0.16 },
   elderly: { manner: "elderly", pauseSec: 0.52 },
   sceptical: { manner: "sceptical", pauseSec: 0.45 },
-  // === Drama & Kino ===
-  drama: { manner: "upset", pauseSec: 0.55 },
-  suspense: { manner: "worried", pauseSec: 0.65 },
-  heartbroken: { manner: "upset", pauseSec: 0.68 },
-  monologue: { manner: "calm", pauseSec: 0.72 },
-  fearful: { manner: "worried", pauseSec: 0.42 },
+  // === Drama & Kino (emotional roli faqat aniq xavotir/g'amgin/tragik so'ralganda) ===
+  suspense: { manner: "worried", pauseSec: 0.58 },
+  heartbroken: { manner: "upset", pauseSec: 0.6 },
+  fearful: { manner: "worried", pauseSec: 0.44 },
 };
 
 const KNOWN_STRIP_TAGS =
@@ -167,9 +165,23 @@ export function resolveGapiringMarks(
   let pace: "slow" | "fast" | undefined = voice.gapiringPace;
   let pauseSec = 0.25;
 
-  // 1) Aniq hissiyot / drama rejimi
+  // === Aniq hissiyot / drama rejimi ===
+  // MUHIM: Jonli test natijasi — m_tale/f_tale (narrator/tale) va m_book (narrator/book)
+  // ovoz kimligini 100% saqlagan holda eng tiniq va kinoteatr darajasidagi drama beradi!
   const emotionalCfg = emotion ? EMOTIONAL_ONLY_MAP[emotion] : undefined;
-  if (emotionalCfg) {
+  if (emotion === "drama" || emotion === "storyteller") {
+    role = "narrator";
+    manner = "tale";
+    pauseSec = emotion === "drama" ? 0.5 : 0.45;
+    serious = false;
+    pace = undefined;
+  } else if (emotion === "monologue") {
+    role = "narrator";
+    manner = "book";
+    pauseSec = 0.65;
+    serious = false;
+    pace = undefined;
+  } else if (emotionalCfg) {
     role = "emotional";
     manner = emotionalCfg.manner;
     pauseSec = emotionalCfg.pauseSec ?? 0.35;
@@ -179,18 +191,12 @@ export function resolveGapiringMarks(
     role = "operator";
     manner = "persuasive";
     pace = "slow";
-    pauseSec = 0.52;
+    pauseSec = 0.5;
     serious = false;
   } else if (emotion === "romantic") {
     role = "assistant";
     manner = "soothing";
     pauseSec = 0.5;
-    serious = false;
-    pace = undefined;
-  } else if (emotion === "storyteller") {
-    role = "narrator";
-    manner = "tale";
-    pauseSec = 0.48;
     serious = false;
     pace = undefined;
   } else if (emotion === "happy") {

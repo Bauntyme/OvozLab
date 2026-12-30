@@ -18,7 +18,7 @@ export function computeCacheKey(payload: {
   normalizeText?: boolean;
 }): string {
   const normalized = JSON.stringify({
-    cv: 2, // mastering/model yangilanganda eski shovqinli kesh qaytmasin
+    cv: 3, // ovoz kimligi va drama/tale/book mapping yangilandi
     t: payload.text.trim(),
     v: payload.voiceId,
     p: payload.provider,

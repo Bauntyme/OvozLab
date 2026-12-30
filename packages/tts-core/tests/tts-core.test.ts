@@ -251,5 +251,13 @@ describe("tts-core", () => {
     expect(heartbroken).not.toContain("[sigh]");
     expect(heartbroken).not.toContain("[breath]");
     expect(heartbroken).toBe("U ketdi. Endi qaytmaydi.");
+
+    // Ovoz kimligi saqlanishi: drama/storyteller -> narrator/tale, monologue -> narrator/book
+    expect(resolveGapiringMarks(GAPIRING_VOICES[0], "drama", 1.0)).toMatchObject({ role: "narrator", manner: "tale" });
+    expect(resolveGapiringMarks(GAPIRING_VOICES[0], "monologue", 1.0)).toMatchObject({ role: "narrator", manner: "book" });
+    expect(resolveGapiringMarks(GAPIRING_VOICES[5], "neutral", 1.0)).toMatchObject({ role: "narrator", manner: "news", serious: true });
+    // Shahnoza (assistant/warm) neutral'da o'z iliq uslubini saqlaydi!
+    const shahnoza = GAPIRING_VOICES.find((v) => v.id === "gp-f1-warm")!;
+    expect(resolveGapiringMarks(shahnoza, "neutral", 1.0)).toMatchObject({ role: "assistant", manner: "warm" });
   });
 });

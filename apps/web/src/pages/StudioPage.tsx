@@ -54,7 +54,7 @@ export function StudioPage({
   const [genderFilter, setGenderFilter] = useState<"all" | "female" | "male">("all");
   const [provider, setProvider] = useState<ProviderId>("auto");
   const [model, setModel] = useState("eleven_v4");
-  const [emotion, setEmotion] = useState("serious");
+  const [emotion, setEmotion] = useState("neutral");
   const [speed, setSpeed] = useState(1.0);
   const [naturalPauses, setNaturalPauses] = useState(false);
   const [normalizeStyle, setNormalizeStyle] = useState<"literary" | "conversational">("literary");
@@ -77,7 +77,7 @@ export function StudioPage({
       setCatalog(nextCatalog);
       setVoiceId(target.id);
       setProvider("auto");
-      setEmotion(nextCatalog === "gapiring_uz" ? "serious" : "warm");
+      setEmotion(nextCatalog === "gapiring_uz" ? "neutral" : "warm");
     }
     onRequestedVoiceConsumed?.();
   }, [requestedVoiceId, voices, onRequestedVoiceConsumed]);
@@ -112,7 +112,7 @@ export function StudioPage({
     if (first) setVoiceId(first.id);
     setProvider("auto");
     setNormalizeText(true);
-    setEmotion(next === "gapiring_uz" ? "serious" : "warm");
+    setEmotion(next === "gapiring_uz" ? "neutral" : "warm");
   };
 
   const replaceTextWithUndo = (nextText: string) => {
@@ -506,56 +506,85 @@ export function StudioPage({
                 onChange={(e) => setEmotion(e.target.value)}
                 className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-2 text-[12.5px] text-white focus:outline-none focus:border-white/25"
               >
-                <optgroup label="Drama & Kino (Kuchli ifoda)">
-                  <option value="drama">Drama / Kino</option>
-                  <option value="suspense">Sirli / Tarang</option>
-                  <option value="heartbroken">Yurakdan ezilib (Tragik)</option>
-                  <option value="heroic">Qahramonona / Epik</option>
-                  <option value="monologue">Monolog / Ichki ovoz</option>
-                  <option value="romantic">Romantik / Mayin</option>
-                  <option value="storyteller">Hikoyachi / Ertak</option>
-                  <option value="fearful">Qo‘rquv / Vahima</option>
-                  <option value="sceptical">Shubhali / Kinoyali</option>
-                </optgroup>
-                <optgroup label="Asosiy ohanglar">
-                  <option value="warm">Iliq / Mehribon</option>
-                  <option value="happy">Xursand / Quvnoq</option>
-                  <option value="calm">Sokin / Vazmin</option>
-                  <option value="serious">Jiddiy / Diktor</option>
-                  <option value="empathetic">Hamdart / Samimiy</option>
-                  <option value="persuasive">Ishontiruvchi</option>
-                  <option value="excited">Jo‘shqin / Hayajonli</option>
-                  <option value="whisper">Mayin / Pichirlab</option>
-                  <option value="neutral">Neytral</option>
-                </optgroup>
-                <optgroup label="Jonli inson hissiyotlari">
-                  <option value="laughs">Kulib / Hazil</option>
-                  <option value="joking">Hazilkash</option>
-                  <option value="curious">Qiziquvchan</option>
-                  <option value="grateful">Minnatdor</option>
-                  <option value="surprised">Hayratda</option>
-                  <option value="worried">Xavotirli</option>
-                  <option value="sad">Xafa / G‘amgin</option>
-                  <option value="tired">Charchagan</option>
-                  <option value="confused">Hayron / Ikkilanib</option>
-                  <option value="hurried">Shoshilib</option>
-                  <option value="irritated">Asabiy / Norozi</option>
-                  <option value="angry">Jahldor</option>
-                  <option value="elderly">Keksaroq / Hikmatli</option>
-                </optgroup>
+                {catalog === "navoiy_uz" ? (
+                  <optgroup label="Navoiy TTS (GPU — 11 ta haqiqiy hissiyot)">
+                    <option value="warm">Iliq / Mehribon</option>
+                    <option value="calm">Sokin / Vazmin</option>
+                    <option value="happy">Xursand / Quvnoq</option>
+                    <option value="excited">Jo‘shqin / Qahramonona</option>
+                    <option value="drama">Drama / Chuqur</option>
+                    <option value="sad">Xafa / Tragik</option>
+                    <option value="angry">Jahldor</option>
+                    <option value="surprised">Hayratda</option>
+                    <option value="whisper">Pichirlab</option>
+                    <option value="worried">Xavotirli / Sirli</option>
+                    <option value="tired">Charchagan</option>
+                    <option value="sceptical">Shubhali / Kinoyali</option>
+                  </optgroup>
+                ) : (
+                  <>
+                    <optgroup label="Ovozning asl xarakteri">
+                      <option value="neutral">Asl xarakter (Ovozning o‘zi)</option>
+                    </optgroup>
+                    <optgroup label="Drama & Kino (Large v2 — tiniq)">
+                      <option value="drama">Drama / Kino (Hikoya)</option>
+                      <option value="storyteller">Hikoyachi / Ertak</option>
+                      <option value="heroic">Qahramonona / Epik</option>
+                      <option value="monologue">Monolog / Ichki ovoz</option>
+                      <option value="suspense">Sirli / Tarang</option>
+                      <option value="heartbroken">Yurakdan ezilib (Tragik)</option>
+                      <option value="romantic">Romantik / Mayin</option>
+                      <option value="fearful">Qo‘rquv / Vahima</option>
+                      <option value="sceptical">Shubhali / Kinoyali</option>
+                    </optgroup>
+                    <optgroup label="Asosiy ohanglar">
+                      <option value="warm">Iliq / Mehribon</option>
+                      <option value="happy">Xursand / Quvnoq</option>
+                      <option value="calm">Sokin / Vazmin</option>
+                      <option value="serious">Jiddiy / Diktor</option>
+                      <option value="empathetic">Hamdart / Samimiy</option>
+                      <option value="persuasive">Ishontiruvchi</option>
+                      <option value="excited">Jo‘shqin / Hayajonli</option>
+                      <option value="whisper">Mayin / Yumshoq</option>
+                    </optgroup>
+                    <optgroup label="Jonli inson hissiyotlari">
+                      <option value="laughs">Kulib / Hazil</option>
+                      <option value="joking">Hazilkash</option>
+                      <option value="curious">Qiziquvchan</option>
+                      <option value="grateful">Minnatdor</option>
+                      <option value="surprised">Hayratda</option>
+                      <option value="worried">Xavotirli</option>
+                      <option value="sad">Xafa / G‘amgin</option>
+                      <option value="tired">Charchagan</option>
+                      <option value="confused">Hayron / Ikkilanib</option>
+                      <option value="hurried">Shoshilib</option>
+                      <option value="irritated">Asabiy / Norozi</option>
+                      <option value="angry">Jahldor</option>
+                      <option value="elderly">Keksa (ovoz o‘zgaradi)</option>
+                    </optgroup>
+                  </>
+                )}
               </select>
 
               {/* Tezkor Drama preset tugmalari */}
               <div className="flex flex-wrap gap-1 mt-2">
-                {(
-                  [
-                    ["drama", "Drama"],
-                    ["suspense", "Sirli"],
-                    ["heartbroken", "Tragik"],
-                    ["heroic", "Epik"],
-                    ["storyteller", "Hikoya"],
-                    ["monologue", "Monolog"],
-                  ] as const
+                {(catalog === "navoiy_uz"
+                  ? ([
+                      ["warm", "Iliq"],
+                      ["drama", "Drama"],
+                      ["happy", "Xursand"],
+                      ["whisper", "Pichirlab"],
+                      ["worried", "Sirli"],
+                      ["angry", "Jahldor"],
+                    ] as const)
+                  : ([
+                      ["neutral", "Asl"],
+                      ["drama", "Drama"],
+                      ["storyteller", "Hikoya"],
+                      ["heroic", "Epik"],
+                      ["monologue", "Monolog"],
+                      ["suspense", "Sirli"],
+                    ] as const)
                 ).map(([val, lbl]) => (
                   <button
                     key={val}
@@ -574,9 +603,7 @@ export function StudioPage({
 
               {catalog === "gapiring_uz" && (
                 <p className="text-[10.5px] text-zinc-500 mt-1.5 leading-snug">
-                  31 ta ohang (9 drama) + <code className="font-mono text-zinc-400">[nafas]</code>,{" "}
-                  <code className="font-mono text-zinc-400">[kulib]</code>,{" "}
-                  <code className="font-mono text-zinc-400">[xo‘rsinib]</code>. ChatGPT ham boshqaradi!
+                  “Asl xarakter” har bir ovozning o‘z uslubini saqlaydi. Drama va Monolog ovoz kimligini o‘zgartirmaydi.
                 </p>
               )}
             </div>

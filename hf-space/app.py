@@ -86,6 +86,14 @@ VOICE_PRESETS = {
     },
 }
 
+# Har bir diktor ovozi har safar o'zgarib ketmasligi uchun barqaror seed!
+VOICE_SEEDS = {
+    "female_nilufar": 1042,
+    "female_sevara": 2084,
+    "male_davron": 3126,
+    "male_umid": 4168,
+}
+
 # emotions_40h.json dagi haqiqiy hissiyot nomlariga xavfsiz mapping
 EMOTION_ALIASES = {
     "warm": "warm",
@@ -437,7 +445,7 @@ def _resolve_emotion_entry(emotion_raw: str) -> dict:
 
 
 @spaces.GPU(duration=calc_gpu_duration)
-def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> tuple:
+def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float, voice_preset: str = "female_nilufar") -> tuple:
     """Plain (ok, result_or_error) tuple qaytaradi — ZeroGPU PicklingError bo'lmaydi!"""
     import traceback
     try:
@@ -530,7 +538,8 @@ def _run_gpu_inference(text: str, ref_path: str, emotion: str, speed: float) -> 
         norm_text = normalize(text, mode="infer")
         instruction = entry["instruct"].strip() + "<|endofprompt|>"
 
-        seed = random.randint(1, 2_000_000)
+        # Ovoz har safar o'zgarib ketmasligi uchun har bir diktorga barqaror seed!
+        seed = VOICE_SEEDS.get(voice_preset, 1042)
         random.seed(seed)
         torch.manual_seed(seed)
         if torch.cuda.is_available():
@@ -582,7 +591,7 @@ def synthesize(
             else _ensure_preset_wav(voice_preset)
         )
         safe_emotion = EMOTION_ALIASES.get((emotion or "warm").strip().lower(), "warm")
-        ok, payload = _run_gpu_inference(clean_text, ref_path, safe_emotion, float(speed or 1.0))
+        ok, payload = _run_gpu_inference(clean_text, ref_path, safe_emotion, float(speed or 1.0), voice_preset)
         if not ok:
             return None, f"Sintez xatosi: {payload}"
         return payload, f"OK ({_STATE['backend']}, {voice_preset}, {safe_emotion})"
@@ -593,7 +602,7 @@ def synthesize(
 # === Gapiring v2 Fast CPU Engine (0 ZeroGPU kvota — to'liq CPU'da, doim issiq!) ===
 _GP_LOCK = threading.Lock()
 _GP_STATE = {"tts": None, "model": None, "load_ms": 0}
-_GP_DEFAULT_MODEL = os.getenv("GAPIRING_MODEL", "edge").strip().lower()
+_GP_DEFAULT_MODEL = os.getenv("GAPIRING_MODEL", "large").strip().lower()
 if _GP_DEFAULT_MODEL not in ("edge", "large", "nano"):
     _GP_DEFAULT_MODEL = "edge"
 _GP_THREADS = max(1, min(8, int(os.getenv("GAPIRING_THREADS", "2"))))
