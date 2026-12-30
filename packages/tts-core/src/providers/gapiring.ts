@@ -141,26 +141,10 @@ export function translateTagsForGapiring(input: string, emotion?: EmotionKey): s
     return full;
   });
 
-  // Drama va hikoya rejimida tinish belgilariga tabiiy kino pauza/nafas urishi (so'zlar o'zgarmaydi!)
+  // Drama rejimida faqat toza pauza ritmidan (pauseSec) foydalanamiz!
+  // Avto [breath]/[sigh]/[pause] simvollari Gapiring'da qo'shimcha "taq-taq" va g'alati nafas tovushini chiqarardi.
   if (emotion && DRAMA_EMOTIONS.has(emotion)) {
-    const hasCustomEvents = /\[(?:laugh|pause|breath|sigh)\]/.test(out);
-    if (emotion === "heartbroken" && !hasCustomEvents && out.trim().length > 12) {
-      out = `[sigh] ${out}`;
-    } else if ((emotion === "suspense" || emotion === "fearful") && !hasCustomEvents && out.trim().length > 18) {
-      out = `[breath] ${out}`;
-    }
-
-    // Uch nuqta (...) -> dramatik pauza
-    out = out.replace(/\.{3}|…/g, " [pause] ...");
-    // Gaplar orasida drama nafas ritmi (faqat foydalanuvchi o'zi event qo'ymagan bo'lsa, max 2 joyga)
-    if (!hasCustomEvents && (emotion === "drama" || emotion === "monologue" || emotion === "suspense")) {
-      let added = 0;
-      out = out.replace(/([!?])\s+(?=[A-ZА-ЯЎҚҒҲO‘G‘])/g, (m, punc: string) => {
-        if (added >= 2) return m;
-        added += 1;
-        return `${punc} [pause] `;
-      });
-    }
+    out = out.replace(/\.{3}|…/g, ". ");
   }
 
   return out.replace(/\s+/g, " ").trim();
@@ -665,10 +649,20 @@ export async function synthesizeWithGapiring(
         ? "conversational"
         : "literary";
 
+  const remoteUrl = options.config.gapiringWorkerUrl?.trim();
+  // Remote HF Space'da 24 qatlamli "large" int8 judayam tiniq va ~1.7s da ishlaydi (0 GPU kvota!).
+  // Lokal Render Free (512 MB RAM) esa xavfsiz "edge" int8 da qoladi.
+  const remoteModel =
+    process.env.GAPIRING_REMOTE_MODEL?.trim() === "edge"
+      ? "edge"
+      : remoteUrl && isGradioSpaceUrl(remoteUrl)
+        ? "large"
+        : options.config.gapiringModel || "edge";
+
   const payload = {
     text: preparedText,
     voice: options.voice.providerVoiceId,
-    model: options.config.gapiringModel || "edge",
+    model: remoteUrl ? remoteModel : options.config.gapiringModel || "edge",
     role: marks.role,
     manner: marks.manner,
     serious: marks.serious,
@@ -679,7 +673,6 @@ export async function synthesizeWithGapiring(
   };
 
   // === Tezkor masofaviy worker (HF Space Gradio CPU yoki FastAPI Docker) ===
-  const remoteUrl = options.config.gapiringWorkerUrl?.trim();
   if (remoteUrl) {
     try {
       return await synthesizeViaRemoteWorker(

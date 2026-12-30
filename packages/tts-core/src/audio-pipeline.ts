@@ -85,18 +85,53 @@ export function parseWavDurationMs(buffer: Buffer): number {
   return Math.round((dataSize / byteRate) * 1000);
 }
 
+/**
+ * PCM WAV buffer'dan peak amplitudani 0 ms ichida topib, xavfsiz linear gain (dB) qaytaradi.
+ * Dinamik kompressor/loudnorm siz — tinch fonda shovqin va "taq-taq" kliklarni ko'tarmaydi!
+ */
+export function computeSafeLinearGainDb(buffer: Buffer, targetPeak = 26500, maxBoostDb = 5.0): number {
+  if (buffer.length < 44) return 0;
+  if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") {
+    return 0;
+  }
+  let offset = 12;
+  let dataStart = 0;
+  let dataEnd = 0;
+  while (offset + 8 <= buffer.length) {
+    const chunkId = buffer.toString("ascii", offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const bodyStart = offset + 8;
+    if (chunkId === "data") {
+      dataStart = bodyStart;
+      dataEnd = Math.min(buffer.length, bodyStart + chunkSize);
+      break;
+    }
+    offset = bodyStart + chunkSize + (chunkSize & 1);
+  }
+  if (dataEnd <= dataStart + 2) return 0;
+  let peak = 0;
+  for (let i = dataStart; i + 1 < dataEnd; i += 2) {
+    const v = Math.abs(buffer.readInt16LE(i));
+    if (v > peak) peak = v;
+  }
+  if (peak < 500) return 0;
+  const db = 20 * Math.log10(targetPeak / peak);
+  return Math.max(-3.0, Math.min(maxBoostDb, Number(db.toFixed(2))));
+}
+
 export type MasteringProfile = "standard" | "drama";
 
+// Tiniq studiya mastering: acompressor va pumping loudnorm OLIB TASHLANDI!
+// (Ular jim pauzadagi nafas va fon shovqinini +10 dB ko'tarib "taq-taq" qilib qo'yardi.)
 const MASTER_CHAIN_STANDARD =
-  "highpass=f=70,equalizer=f=190:t=q:w=1.1:g=1.3,equalizer=f=3100:t=q:w=1.5:g=0.7,equalizer=f=6800:t=q:w=2.0:g=-1.6,acompressor=threshold=-19dB:ratio=2.2:attack=15:release=140:makeup=1.5dB,alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=11";
+  "highpass=f=75,lowpass=f=11200,equalizer=f=220:t=q:w=1.2:g=0.4,equalizer=f=6800:t=q:w=2.0:g=-1.2,alimiter=limit=0.94:level=disabled";
 
-// Kino/drama mastering: chuqurroq ko'krak rezonansi, kengroq dinamika (pichir/baland kontrast!)
 const MASTER_CHAIN_DRAMA =
-  "highpass=f=60,equalizer=f=150:t=q:w=1.0:g=2.1,equalizer=f=360:t=q:w=1.8:g=-0.8,equalizer=f=3400:t=q:w=1.4:g=0.9,equalizer=f=6500:t=q:w=2.0:g=-1.4,acompressor=threshold=-22dB:ratio=2.6:attack=20:release=180:makeup=2.0dB,alimiter=limit=0.96,loudnorm=I=-15:TP=-1.2:LRA=13";
+  "highpass=f=68,lowpass=f=11200,equalizer=f=170:t=q:w=1.1:g=0.9,equalizer=f=6600:t=q:w=2.0:g=-1.2,alimiter=limit=0.94:level=disabled";
 
 /**
- * Bir nechta audio bo'laklarni tabiiy pauza va ffmpeg loudnorm bilan
- * bitta tiniq faylga birlashtiradi.
+ * Bir nechta audio bo'laklarni tabiiy pauza va tiniq chiziqli (linear) mastering bilan
+ * bitta faylga birlashtiradi.
  * Bitta bo'lak (pauseAfterMs === 0) uchun tezkor 1-pass ffmpeg ishlaydi (3x kam spawn!).
  */
 export async function stitchAndMasterAudio(
@@ -105,7 +140,7 @@ export async function stitchAndMasterAudio(
   ffmpegPath = "ffmpeg",
   profile: MasteringProfile = "standard"
 ): Promise<{ buffer: Buffer; durationMs: number }> {
-  const masterChain = profile === "drama" ? MASTER_CHAIN_DRAMA : MASTER_CHAIN_STANDARD;
+  const baseChain = profile === "drama" ? MASTER_CHAIN_DRAMA : MASTER_CHAIN_STANDARD;
   if (segments.length === 0) {
     throw new Error("Birlashtirish uchun audio bo'lak topilmadi.");
   }
@@ -121,10 +156,12 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer) : 0;
+      const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60
-          ? `afade=t=in:st=0:d=0.012,afade=t=out:st=${((srcDurationMs - 22) / 1000).toFixed(3)}:d=0.022`
-          : "afade=t=in:st=0:d=0.012";
+          ? `afade=t=in:st=0:d=0.015,afade=t=out:st=${((srcDurationMs - 28) / 1000).toFixed(3)}:d=0.028`
+          : "afade=t=in:st=0:d=0.015";
 
       await execFileAsync(
         ffmpegPath,
@@ -138,7 +175,7 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          `${fadeFilter},${masterChain}`,
+          `${fadeFilter},${baseChain}${gainFilter}`,
           ...formatArgsForOutput(format),
           outPath,
         ],
@@ -154,7 +191,7 @@ export async function stitchAndMasterAudio(
     const normalizedWavPaths: string[] = [];
     let totalDurationMs = 0;
 
-    // Har bir segmentni 24kHz mono WAV ga keltirib, klik bo'lmasligi uchun qisqa fade qo'yamiz
+    // Har bir segmentni 24kHz mono WAV ga keltirib, klik bo'lmasligi uchun qisqa fade va tekis ovoz darajasi qo'yamiz
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       const ext = seg.ext.replace(/[^a-z0-9]/gi, "") || "bin";
@@ -163,10 +200,12 @@ export async function stitchAndMasterAudio(
       await writeFile(inPath, seg.buffer);
 
       const srcDurationMs = ext.toLowerCase() === "wav" ? parseWavDurationMs(seg.buffer) : 0;
+      const gainDb = ext.toLowerCase() === "wav" ? computeSafeLinearGainDb(seg.buffer) : 0;
+      const gainFilter = Math.abs(gainDb) >= 0.25 ? `,volume=${gainDb}dB` : "";
       const fadeFilter =
         srcDurationMs > 60
-          ? `afade=t=in:st=0:d=0.012,afade=t=out:st=${((srcDurationMs - 22) / 1000).toFixed(3)}:d=0.022`
-          : "afade=t=in:st=0:d=0.012,areverse,afade=t=in:st=0:d=0.022,areverse";
+          ? `afade=t=in:st=0:d=0.015,afade=t=out:st=${((srcDurationMs - 28) / 1000).toFixed(3)}:d=0.028`
+          : "afade=t=in:st=0:d=0.015,areverse,afade=t=in:st=0:d=0.028,areverse";
 
       await execFileAsync(
         ffmpegPath,
@@ -180,7 +219,7 @@ export async function stitchAndMasterAudio(
           "-i",
           inPath,
           "-af",
-          fadeFilter,
+          `${fadeFilter}${gainFilter}`,
           "-ar",
           "24000",
           "-ac",
@@ -248,7 +287,7 @@ export async function stitchAndMasterAudio(
         "-i",
         concatListPath,
         "-af",
-        masterChain,
+        baseChain,
         ...formatArgsForOutput(format),
         outPath,
       ],

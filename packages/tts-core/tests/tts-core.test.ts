@@ -248,7 +248,8 @@ describe("tts-core", () => {
     expect(translated).toBe("Salom! [breath] Qalaysan? [laugh] Zo‘r! [sigh] [pause] Tayyor.");
 
     const heartbroken = translateTagsForGapiring("U ketdi... Endi qaytmaydi.", "heartbroken");
-    expect(heartbroken).toContain("[sigh]");
-    expect(heartbroken).toContain("[pause]");
+    expect(heartbroken).not.toContain("[sigh]");
+    expect(heartbroken).not.toContain("[breath]");
+    expect(heartbroken).toBe("U ketdi. Endi qaytmaydi.");
   });
 });
