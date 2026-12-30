@@ -166,6 +166,27 @@ export function IntegrationsPage({ meta }: IntegrationsPageProps) {
               {copied === "memeprompt" ? "Nusxalandi" : "Memlar prompt"}
             </button>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0B0B0C] px-3 py-2.5">
+            <span className="text-[11.5px] font-mono text-zinc-200">
+              “build_meme_timeline bilan 3.2s vine boom, 14.5s bruh, 24.4s dexter meme — 1 ta MP3 qil.”
+            </span>
+            <button
+              onClick={() =>
+                copy(
+                  "tlprompt",
+                  "OvozLab build_meme_timeline tool'i bilan 30 soniyalik video uchun 1 ta sinxron MP3 trek yarat: 3.2s vine boom, 14.5s bruh, 24.4s Dexter meme."
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-zinc-200 cursor-pointer shrink-0 transition"
+            >
+              {copied === "tlprompt" ? (
+                <Check className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <Copy className="h-3 w-3 text-zinc-400" />
+              )}
+              {copied === "tlprompt" ? "Nusxalandi" : "Timeline prompt"}
+            </button>
+          </div>
         </div>
       </div>
 

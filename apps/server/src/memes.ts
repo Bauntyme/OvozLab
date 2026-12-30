@@ -919,3 +919,195 @@ export async function synthesizeWithMemes(params: {
     usedMemes,
   };
 }
+
+export interface TimelineEventInput {
+  startSec: number;
+  type?: "meme" | "speech";
+  query?: string;
+  text?: string;
+  voiceId?: string;
+  emotion?: EmotionKey;
+  maxDurationSec?: number;
+  volumeDb?: number;
+}
+
+export interface PlacedTimelineEvent {
+  startSec: number;
+  type: "meme" | "speech";
+  title: string;
+  durationMs: number;
+  autoSelected?: boolean;
+}
+
+export interface BuildMemeTimelineResult {
+  audioBuffer: Buffer;
+  format: AudioFormat;
+  mimeType: string;
+  durationMs: number;
+  placed: PlacedTimelineEvent[];
+  modelUsed: string;
+}
+
+/**
+ * Bir nechta mem (va ixtiyoriy o'zbekcha nutq) ni video taym-kodlari bo'yicha
+ * BITTA 00:00 dan boshlanadigan sinxron MP3/WAV/OGG trekka birlashtiradi.
+ */
+export async function buildMemeTimeline(params: {
+  events: TimelineEventInput[];
+  totalDurationSec?: number;
+  defaultVoiceId?: string;
+  emotion?: EmotionKey;
+  speed?: number;
+  format?: AudioFormat;
+  region?: string;
+  customRules?: PronunciationRule[];
+  config: ProviderConfig;
+  availableVoices: VoiceInfo[];
+}): Promise<BuildMemeTimelineResult> {
+  const format: AudioFormat = params.format ?? "mp3";
+  const ffmpegPath = params.config.ffmpegPath || "ffmpeg";
+  const sorted = [...params.events]
+    .filter((e) => Number.isFinite(e.startSec) && e.startSec >= 0)
+    .sort((a, b) => a.startSec - b.startSec)
+    .slice(0, 25);
+
+  if (sorted.length === 0) {
+    throw new Error("Kamida bitta mem yoki nutq hodisasi (startSec) kerak.");
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), "ovozlab-timeline-"));
+  try {
+    const usedSlugs = new Set<string>();
+    const placed: PlacedTimelineEvent[] = [];
+    const prepared: Array<{ path: string; delayMs: number }> = [];
+    let maxEndMs = 0;
+    let autoIdx = 0;
+
+    for (let i = 0; i < sorted.length; i++) {
+      const ev = sorted[i];
+      const kind: "meme" | "speech" =
+        ev.type === "speech" || (!ev.query && Boolean(ev.text?.trim())) ? "speech" : "meme";
+      const delayMs = Math.max(0, Math.min(300_000, Math.round(ev.startSec * 1000)));
+      const segPath = join(dir, `ev_${i}.wav`);
+
+      if (kind === "speech") {
+        const txt = (ev.text || "").trim();
+        if (!txt) continue;
+        const part = await synthesizeSpeech(
+          {
+            text: txt,
+            voiceId: ev.voiceId || params.defaultVoiceId || "gp-m1-news",
+            provider: "auto",
+            emotion: ev.emotion ?? params.emotion,
+            speed: params.speed ?? 1.0,
+            format: "wav",
+            customRules: params.customRules,
+          },
+          params.config,
+          params.availableVoices
+        );
+        await writeFile(segPath, part.audioBuffer);
+        prepared.push({ path: segPath, delayMs });
+        maxEndMs = Math.max(maxEndMs, delayMs + part.durationMs);
+        placed.push({
+          startSec: Math.round(delayMs / 100) / 10,
+          type: "speech",
+          title: txt.slice(0, 60),
+          durationMs: part.durationMs,
+        });
+      } else {
+        const q = (ev.query || ev.text || "").trim();
+        if (!q) continue;
+        const { item, autoSelected } = await resolveMemeForQuery(q, {
+          region: params.region,
+          autoIndex: autoIdx++,
+          usedSlugs,
+        });
+        usedSlugs.add(item.slug);
+        const mp3Buf = await fetchMemeMp3Buffer(item.soundUrl);
+        const wav = await prepareMemeWav(
+          mp3Buf,
+          ffmpegPath,
+          ev.maxDurationSec,
+          ev.volumeDb ?? -1.5
+        );
+        await writeFile(segPath, wav.buffer);
+        prepared.push({ path: segPath, delayMs });
+        maxEndMs = Math.max(maxEndMs, delayMs + wav.durationMs);
+        placed.push({
+          startSec: Math.round(delayMs / 100) / 10,
+          type: "meme",
+          title: item.title,
+          durationMs: wav.durationMs,
+          autoSelected,
+        });
+      }
+    }
+
+    if (prepared.length === 0) {
+      throw new Error("Taym-kodli trek uchun yaroqli element topilmadi.");
+    }
+
+    const totalMs = Math.min(
+      300_000,
+      Math.max(
+        500,
+        params.totalDurationSec && params.totalDurationSec > 0
+          ? Math.round(params.totalDurationSec * 1000)
+          : maxEndMs + 250
+      )
+    );
+    const totalSecStr = (totalMs / 1000).toFixed(3);
+    const outPath = join(dir, `timeline.${format}`);
+
+    const args: string[] = [
+      "-y",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-threads",
+      "1",
+      "-f",
+      "lavfi",
+      "-i",
+      `anullsrc=r=24000:cl=mono:d=${totalSecStr}`,
+    ];
+    for (const p of prepared) {
+      args.push("-i", p.path);
+    }
+
+    const filterParts: string[] = [];
+    const mixLabels = ["[0:a]"];
+    for (let i = 0; i < prepared.length; i++) {
+      const idx = i + 1;
+      const ms = prepared[i].delayMs;
+      filterParts.push(`[${idx}:a]adelay=${ms}:all=1[d${idx}]`);
+      mixLabels.push(`[d${idx}]`);
+    }
+    filterParts.push(
+      `${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.88:attack=3:release=80:level=disabled[outa]`
+    );
+
+    const encArgs =
+      format === "wav"
+        ? ["-c:a", "pcm_s16le", "-ar", "24000", "-ac", "1"]
+        : format === "ogg"
+          ? ["-c:a", "libopus", "-b:a", "96k", "-ar", "48000", "-ac", "1"]
+          : ["-c:a", "libmp3lame", "-b:a", "192k", "-compression_level", "0", "-ar", "48000", "-ac", "1"];
+
+    args.push("-filter_complex", filterParts.join(";"), "-map", "[outa]", ...encArgs, outPath);
+    await execFileAsync(ffmpegPath, args, { timeout: 120_000, windowsHide: true });
+
+    const audioBuffer = await readFile(outPath);
+    return {
+      audioBuffer,
+      format,
+      mimeType: FORMAT_META[format].mimeType,
+      durationMs: totalMs,
+      placed,
+      modelUsed: `timeline (${placed.filter((p) => p.type === "meme").length} mem)`,
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}

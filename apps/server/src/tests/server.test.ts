@@ -93,6 +93,7 @@ describe("server integration (auth, OpenAPI, OAuth 2.1, MCP)", () => {
     expect(toolsText).toContain("search_memes");
     expect(toolsText).toContain("suggest_memes_for_text");
     expect(toolsText).toContain("synthesize_with_memes");
+    expect(toolsText).toContain("build_meme_timeline");
     expect(toolsText).not.toContain("$ref");
     expect(toolsText).not.toContain("anyOf");
     expect(toolsText).toContain("Aralash (mix) dialog");

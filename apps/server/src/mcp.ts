@@ -27,6 +27,7 @@ import { resolveAuth, signAudioToken } from "./auth.js";
 import {
   MEME_MOODS,
   browseOrSearchMemes,
+  buildMemeTimeline,
   hasMemeTags,
   injectAutoMemesIntoText,
   parseInlineMemeSegments,
@@ -329,7 +330,7 @@ export function createOvozLabMcpServer(
   const server = new McpServer(
     {
       name: "ovozlab-uzbek-tts",
-      version: "1.2.1",
+      version: "1.3.0",
     },
     {
       instructions: [
@@ -359,8 +360,10 @@ export function createOvozLabMcpServer(
         "- Agar foydalanuvchi 'o'zing mem qo'y mos joyiga' / 'mos memlar bilan qil' desa → suggest_memes_for_text bilan matn uchun eng mos memlarni toping YOKI synthesize_with_memes tool'ini autoPlace=true (yoki matn ichiga [mem: shock], [mem: kulgi], [mem: fail], [mem: sad], [mem: drama], [mem: auto] qo'yib) chaqiring! Odatda qisqa video uchun 1–3 ta eng mos mem yetarli — har gapga qo'yib yubormang.",
         "- Video/ovoz senariysida istalgan joyga memni qo'shish uchun synthesize_with_memes segments massividan foydalaning: [{type:'speech', text:'...', voiceId:'gp-m1-news'}, {type:'meme', query:'vine boom'}, {type:'speech', text:'...'}].",
         "- Shuningdek oddiy synthesize_speech ichida ham [mem: Dexter meme] yoki [mem: auto] teglar ishlaydi.",
-        "- MUHIM: Hech qachon mem ovozini o'zingiz tashqi manbadan yuklab olishga urinmang va 'tashqi manbadan yuklay olmayman' demang! Barcha memlarni yuklash, kesish, ovoz bilan birlashtirish va MP3 tayyorlash OvozLab serverining O'ZIDA bajariladi. Faqat `synthesize_with_memes` (yoki `synthesize_speech` ichida `[mem: ...]`) tool'ini chaqiring va qaytgan `audioUrl` havolasini foydalanuvchiga bering.",
-        "- Agar foydalanuvchiga faqat mem ovozining o'zi kerak bo'lsa ham `synthesize_with_memes(text='[mem: Dexter meme]')` chaqiring — server tayyor OvozLab MP3 havolasini qaytaradi.",
+        "- MUHIM (HALOL MANBA VA MONTAJ): Katalogdagi mem ovozlari uchinchi tomon effektlaridir — mualliflik huquqi OvozLab'ga tegishli deb hech qachon da'vo qilmang (foydalanuvchi ulardan foydalanish huquqiga o'zi javobgar).",
+        "- Ko'p memli video uchun (masalan 3.2s da vine boom, 11.5s da bruh, 24.4s da boshqa mem): `build_meme_timeline` tool'ini 1 MARTA chaqirib, barcha memlarni aniq taym-kodga (`startSec`) qo'yilgan BITTA `00:00` sinxron MP3 trek qilib bering — foydalanuvchi 10 ta faylni bittalab yuklab yurmaydi, 1 ta fayl yuklab videoga tashlaydi!",
+        "- Oddiy ovoz + mem birlashtirish uchun `synthesize_with_memes` (yoki `synthesize_speech` ichida `[mem: ...]`) tool'ini chaqiring va qaytgan `audioUrl` havolasini foydalanuvchiga bering.",
+        "- Agar foydalanuvchi yuklagan videoga memni aynan ChatGPT ichidagi muhitda qo'yish kerak bo'lsa va sandbox internetga chiqa olmasa, bitta tayyor `build_meme_timeline` (barcha taym-kodlar bilan bitta MP3) havolasini berib, foydalanuvchiga shu 1 ta faylni chatga tashlash yoki CapCut/Premiere'da 00:00 dan qo'yish yetarli ekanini qisqa tushuntiring.",
         "- Javobda audio havola bilan birga qaysi memlar (usedMemes) qaysi joyga qo'shilganini ham qisqa ko'rsating.",
       ].join("\n"),
     }
@@ -738,11 +741,12 @@ export function createOvozLabMcpServer(
             type: "text",
             text: JSON.stringify(
               {
-                source: "ovozlab_memlar",
+                source: "third_party_sfx_catalog",
+                copyrightNote: "Katalogdagi mem/ovoz effektlari uchinchi tomon mualliflariga tegishli; OvozLab ularga egalik qilmaydi.",
                 region: res.region,
                 page: res.page,
                 hasMore: res.hasMore,
-                note: "Memni o'zingiz yuklab olmang — synthesize_with_memes tool'iga text='... [mem: Nomi]' yoki segments=[{type:'meme', query:'Nomi'}] yuboring, server tayyor MP3 havolasini qaytaradi.",
+                note: "Ovoz + mem uchun synthesize_with_memes, ko'p memni aniq taym-kodlarda BITTA MP3 trek qilish uchun build_meme_timeline chaqiring.",
                 moods: MEME_MOODS.map((m) => ({ id: m.id, labelUz: m.labelUz })),
                 items: res.items.map((it) => ({
                   id: it.slug,
@@ -950,6 +954,116 @@ export function createOvozLabMcpServer(
                   autoSelected: m.autoSelected,
                 })),
                 normalizedText: record.normalizedText,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    "build_meme_timeline",
+    "Video uchun ko'p mem va ixtiyoriy o'zbekcha nutqni aniq soniya (startSec) bo'yicha BITTA 00:00 dan boshlanadigan sinxron MP3/WAV/OGG trekka birlashtiradi! Masalan, 3.2s da vine boom, 15.0s da bruh, 24.4s da boshqa mem — foydalanuvchi 10 ta fayl yuklamasdan BITTA tayyor trek oladi va videoning 00:00 nuqtasiga tashlaydi (CapCut/Premiere/ffmpeg).",
+    {
+      events: z
+        .array(
+          z.object({
+            startSec: z.number().min(0).max(300).describe("Videodagi boshlanish vaqti (sekund, masalan 24.4)"),
+            type: z.enum(["meme", "speech"]).optional().default("meme"),
+            query: z.string().optional().describe("type='meme' uchun mem nomi ('vine boom', 'bruh', 'Dexter meme') yoki 'auto' / 'shok' / 'kulgi'"),
+            text: z.string().optional().describe("type='speech' uchun o'zbekcha matn"),
+            voiceId: z.string().optional().describe("type='speech' uchun ovoz ID (gp-*, hf-*)"),
+            emotion: z.string().optional().describe("type='speech' uchun hissiyot"),
+            maxDurationSec: z.number().min(0.5).max(60).optional().describe("Ixtiyoriy kesish chegarasi; berilmasa mem TO'LIQ olinadi"),
+            volumeDb: z.number().min(-12).max(3).optional().describe("Ovoz balandligi dB (-1.5 standart)"),
+          })
+        )
+        .min(1)
+        .max(25)
+        .describe("Taym-kodli mem/nutq hodisalari ro'yxati."),
+      totalDurationSec: z.number().min(1).max(300).optional().describe("Videoning umumiy uzunligi (sekund). Berilmasa oxirgi mem tugaguncha."),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    },
+    async (args) => {
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, baseUrl, userId),
+        store.listRules(userId),
+      ]);
+      const built = await buildMemeTimeline({
+        events: args.events.map((e) => ({
+          ...e,
+          emotion: resolveEmotion(e.emotion),
+        })),
+        totalDurationSec: args.totalDurationSec,
+        format: args.format,
+        region: args.region,
+        customRules: rules.map((r) => ({
+          pattern: r.pattern,
+          replacement: r.replacement,
+          isRegex: r.isRegex,
+          caseSensitive: r.caseSensitive,
+        })),
+        config: appConfig.provider,
+        availableVoices: voices,
+      });
+
+      const id = randomUUID();
+      const storageKey = `audio/${id}.${built.format}`;
+      const stored = await storage.put(storageKey, built.audioBuffer, built.mimeType);
+      const record: GenerationRecord = {
+        id,
+        userId,
+        rawText: built.placed.map((p) => `[${p.startSec}s] ${p.title}`).join(" • "),
+        normalizedText: built.placed.map((p) => `[${p.startSec}s] ${p.title}`).join("\n"),
+        voiceId: "timeline",
+        voiceName: `Timeline (${built.placed.length} effekt)`,
+        providerUsed: "gapiring",
+        modelUsed: built.modelUsed,
+        format: built.format,
+        mimeType: built.mimeType,
+        durationMs: built.durationMs,
+        charCount: 0,
+        chunkCount: built.placed.length,
+        cacheKey: `tl-${randomUUID()}`,
+        storageKey,
+        publicUrl: stored.publicUrl,
+        source: "mcp",
+        fallbackUsed: false,
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveGeneration(record);
+      await store.addAuditLog({
+        id: randomUUID(),
+        userId,
+        source: "mcp",
+        action: "build_meme_timeline",
+        detail: `${built.placed.length} effekt • ${Math.round(record.durationMs / 100) / 10}s`,
+        actor,
+        createdAt: record.createdAt,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                id: record.id,
+                audioUrl: buildAudioPublicUrl(baseUrl, record),
+                durationSec: Math.round(record.durationMs / 100) / 10,
+                format: record.format,
+                note: "Ushbu BITTA MP3 trekni video muharrirda 00:00 dan qo'ying — barcha memlar o'z taym-kodida tushadi.",
+                placed: built.placed.map((p) => ({
+                  startSec: p.startSec,
+                  type: p.type,
+                  title: p.title,
+                  durationSec: Math.round(p.durationMs / 100) / 10,
+                  autoSelected: p.autoSelected,
+                })),
               },
               null,
               2

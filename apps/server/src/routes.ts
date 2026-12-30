@@ -31,6 +31,7 @@ import { buildAudioPublicUrl, getAllVoices, runAndPersistSynthesis } from "./mcp
 import {
   MEME_MOODS,
   browseOrSearchMemes,
+  buildMemeTimeline,
   fetchMemeMp3Buffer,
   hasMemeTags,
   injectAutoMemesIntoText,
@@ -821,6 +822,103 @@ export function registerApiRoutes(app: Express, store: DataStore, storage: Audio
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : "Mem sintez xatosi." });
+    }
+  });
+
+  app.post("/api/v1/memes/timeline", authMw, async (req: Request, res: Response) => {
+    const schema = z.object({
+      events: z
+        .array(
+          z.object({
+            startSec: z.number().min(0).max(300),
+            type: z.enum(["meme", "speech"]).optional().default("meme"),
+            query: z.string().optional(),
+            text: z.string().optional(),
+            voiceId: z.string().optional(),
+            emotion: z.string().optional(),
+            maxDurationSec: z.number().min(0.5).max(60).optional(),
+            volumeDb: z.number().min(-12).max(3).optional(),
+          })
+        )
+        .min(1)
+        .max(25),
+      totalDurationSec: z.number().min(1).max(300).optional(),
+      format: z.enum(["mp3", "wav", "ogg"]).optional().default("mp3"),
+      region: z.enum(["us", "ru", "all", "tr", "uk"]).optional().default("us"),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || "Noto‘g‘ri timeline so‘rovi." });
+      return;
+    }
+
+    const auth = getAuth(req);
+    const t0 = Date.now();
+    try {
+      const [voices, rules] = await Promise.all([
+        getAllVoices(store, getBaseUrl(req), auth.userId),
+        store.listRules(auth.userId),
+      ]);
+      const built = await buildMemeTimeline({
+        events: parsed.data.events.map((e) => ({
+          ...e,
+          emotion: resolveEmotion(e.emotion),
+        })),
+        totalDurationSec: parsed.data.totalDurationSec,
+        format: parsed.data.format,
+        region: parsed.data.region,
+        customRules: rules.map((r) => ({
+          pattern: r.pattern,
+          replacement: r.replacement,
+          isRegex: r.isRegex,
+          caseSensitive: r.caseSensitive,
+        })),
+        config: appConfig.provider,
+        availableVoices: voices,
+      });
+
+      const id = randomUUID();
+      const storageKey = `audio/${id}.${built.format}`;
+      const stored = await storage.put(storageKey, built.audioBuffer, built.mimeType);
+      const record: GenerationRecord = {
+        id,
+        userId: auth.userId,
+        rawText: built.placed.map((p) => `[${p.startSec}s] ${p.title}`).join(" • "),
+        normalizedText: built.placed.map((p) => `[${p.startSec}s] ${p.title}`).join("\n"),
+        voiceId: "timeline",
+        voiceName: `Timeline (${built.placed.length} effekt)`,
+        providerUsed: "gapiring",
+        modelUsed: built.modelUsed,
+        format: built.format,
+        mimeType: built.mimeType,
+        durationMs: built.durationMs,
+        charCount: 0,
+        chunkCount: built.placed.length,
+        cacheKey: `tl-${randomUUID()}`,
+        storageKey,
+        publicUrl: stored.publicUrl,
+        source: auth.kind === "session" ? "web" : "api",
+        fallbackUsed: false,
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveGeneration(record);
+      await store.addAuditLog({
+        id: randomUUID(),
+        userId: auth.userId,
+        source: record.source,
+        action: "build_meme_timeline",
+        detail: `${built.placed.length} effekt • ${Math.round(record.durationMs / 100) / 10}s`,
+        actor: auth.actor,
+        createdAt: record.createdAt,
+      });
+      res.json({
+        ...record,
+        placed: built.placed,
+        generationMs: Date.now() - t0,
+        audioUrl: buildAudioPublicUrl(getBaseUrl(req), record),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Timeline yaratish xatosi." });
     }
   });
 

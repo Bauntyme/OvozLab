@@ -167,6 +167,42 @@ export function buildOpenApiSpec(baseUrl: string) {
           responses: { "200": { description: "Holat JSON" } },
         },
       },
+      "/api/v1/memes/timeline": {
+        post: {
+          operationId: "buildMemeTimeline",
+          summary: "Ko'p mem va nutqni aniq taym-kodlar bo'yicha bitta 00:00 sinxron MP3 trekka birlashtirish",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["events"],
+                  properties: {
+                    events: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        required: ["startSec"],
+                        properties: {
+                          startSec: { type: "number" },
+                          type: { type: "string", enum: ["meme", "speech"], default: "meme" },
+                          query: { type: "string" },
+                          text: { type: "string" },
+                          maxDurationSec: { type: "number" },
+                        },
+                      },
+                    },
+                    totalDurationSec: { type: "number" },
+                    format: { type: "string", enum: ["mp3", "wav", "ogg"], default: "mp3" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "00:00 dan sinxron bitta MP3 havolasi" } },
+        },
+      },
       "/api/v1/history": {
         get: {
           operationId: "listGenerations",

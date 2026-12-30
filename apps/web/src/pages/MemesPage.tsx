@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  Clock,
   Copy,
   Download,
+  Layers,
   Loader2,
   Pause,
   Play,
@@ -10,11 +12,12 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import { api } from "../api";
-import type { MemeItem, MemeMoodMeta, MemeRegion } from "../types";
+import type { GenerationItem, MemeItem, MemeMoodMeta, MemeRegion } from "../types";
 
 interface MemesPageProps {
   onInsertTag: (tag: string) => void;
@@ -65,6 +68,41 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
   const [playingSlug, setPlayingSlug] = useState<string | null>(null);
   const [bufferingSlug, setBufferingSlug] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+
+  // Ko'p memli 1 ta sinxron video trek navbati (Timeline Queue)
+  const [queue, setQueue] = useState<Array<{ id: string; item: MemeItem; startSec: string }>>([]);
+  const [totalSec, setTotalSec] = useState("");
+  const [buildingTrack, setBuildingTrack] = useState(false);
+  const [builtTrack, setBuiltTrack] = useState<GenerationItem | null>(null);
+
+  const addToQueue = (item: MemeItem) => {
+    setQueue((prev) => {
+      const nextStart =
+        prev.length === 0 ? "0" : String(Math.round((Number(prev[prev.length - 1].startSec || 0) + 5) * 10) / 10);
+      return [...prev, { id: `${item.slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, item, startSec: nextStart }];
+    });
+    setBuiltTrack(null);
+  };
+
+  const handleBuildTimeline = async () => {
+    if (queue.length === 0 || buildingTrack) return;
+    setBuildingTrack(true);
+    setError("");
+    try {
+      const events = queue.map((q) => ({
+        startSec: Math.max(0, Number(q.startSec) || 0),
+        type: "meme" as const,
+        query: q.item.soundUrl,
+      }));
+      const totalDurationSec = Number(totalSec) > 0 ? Number(totalSec) : undefined;
+      const res = await api.buildMemeTimeline({ events, totalDurationSec, format: "mp3", region });
+      setBuiltTrack(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Trek yaratib bo‘lmadi.");
+    } finally {
+      setBuildingTrack(false);
+    }
+  };
 
   const loadMemes = useCallback(
     async (opts: { q: string; region: MemeRegion; mood: string; page: number; append?: boolean }) => {
@@ -428,11 +466,20 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
                 {/* Action Strip */}
                 <div className="flex items-center gap-1.5 pt-1 border-t border-white/[0.05]">
                   <button
-                    onClick={() => onInsertTag(`[mem: ${item.title}]`)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-[#E85D2F] text-[11.5px] font-medium text-zinc-200 hover:text-white transition cursor-pointer"
+                    onClick={() => addToQueue(item)}
+                    title="Taym-kodli 1 ta trek navbatiga qo‘shish"
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-[#E85D2F]/15 hover:bg-[#E85D2F] border border-[#E85D2F]/30 text-[11px] font-medium text-[#F5B097] hover:text-white transition cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    Studioga
+                    <Layers className="h-3 w-3" />
+                    Trekka
+                  </button>
+                  <button
+                    onClick={() => onInsertTag(`[mem: ${item.title}]`)}
+                    className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-[11px] font-medium text-zinc-200 transition cursor-pointer"
+                    title="Studioga [mem: ...] qo‘shish"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Studio
                   </button>
                   <button
                     onClick={() => copyTag(item)}
@@ -479,6 +526,123 @@ export function MemesPage({ onInsertTag }: MemesPageProps) {
               <>Yana memlar yuklash (sahifa {page + 1})</>
             )}
           </button>
+        </div>
+      )}
+      {/* Multi-Meme Timeline Builder Panel */}
+      {queue.length > 0 && (
+        <div className="sticky bottom-[76px] lg:bottom-4 z-30 rounded-xl border border-[#E85D2F]/40 bg-[#111114]/95 backdrop-blur-md shadow-2xl shadow-black/60 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-white">
+              <Layers className="h-4 w-4 text-[#E85D2F]" />
+              <span>Bitta video trek ({queue.length} ta mem)</span>
+              <span className="hidden sm:inline text-[11px] font-normal text-zinc-400">
+                — soniyasini yozib, 1 ta MP3 qilib yukla (00:00 dan tushadi)
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                <Clock className="h-3 w-3" />
+                Video (s):
+                <input
+                  type="number"
+                  min={1}
+                  max={300}
+                  step={0.5}
+                  value={totalSec}
+                  onChange={(e) => setTotalSec(e.target.value)}
+                  placeholder="avto"
+                  className="w-16 rounded border border-white/[0.1] bg-[#0B0B0C] px-1.5 py-0.5 text-[11px] text-white focus:outline-none focus:border-[#E85D2F]/50"
+                />
+              </label>
+              <button
+                onClick={() => {
+                  setQueue([]);
+                  setBuiltTrack(null);
+                }}
+                className="p-1.5 rounded-md text-zinc-500 hover:text-red-300 hover:bg-red-500/10 cursor-pointer"
+                title="Hammasini tozalash"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto">
+            {queue.map((q) => (
+              <div
+                key={q.id}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#0B0B0C] pl-2 pr-1 py-1 text-[11.5px]"
+              >
+                <input
+                  type="number"
+                  min={0}
+                  max={300}
+                  step={0.1}
+                  value={q.startSec}
+                  onChange={(e) =>
+                    setQueue((prev) =>
+                      prev.map((x) => (x.id === q.id ? { ...x, startSec: e.target.value } : x))
+                    )
+                  }
+                  className="w-14 rounded bg-white/[0.05] border border-white/[0.08] px-1.5 py-0.5 font-mono text-[11px] text-[#F5B097] tabular-nums focus:outline-none focus:border-[#E85D2F]/60"
+                  title="Boshlanish vaqti (sekund)"
+                />
+                <span className="text-[10px] font-mono text-zinc-600">s</span>
+                <span className="max-w-[140px] truncate text-zinc-200">{q.item.title}</span>
+                <button
+                  onClick={() => setQueue((prev) => prev.filter((x) => x.id !== q.id))}
+                  className="p-0.5 text-zinc-600 hover:text-red-300 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleBuildTimeline}
+                disabled={buildingTrack}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#E85D2F] hover:bg-[#f06b3f] text-white text-[12px] font-semibold cursor-pointer transition disabled:opacity-50"
+              >
+                {buildingTrack ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Birlashtirilmoqda...
+                  </>
+                ) : (
+                  <>
+                    <Layers className="h-3.5 w-3.5" />
+                    1 ta MP3 trek yaratish
+                  </>
+                )}
+              </button>
+              <button
+                onClick={() =>
+                  onInsertTag(queue.map((q) => `[mem: ${q.item.title}]`).join(" "))
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] text-[12px] text-zinc-200 cursor-pointer transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Studioga hammasi
+              </button>
+            </div>
+
+            {builtTrack && (
+              <div className="flex items-center gap-2">
+                <audio controls src={builtTrack.audioUrl} className="h-8 max-w-[200px]" />
+                <a
+                  href={`${builtTrack.audioUrl}${builtTrack.audioUrl.includes("?") ? "&" : "?"}download=1`}
+                  download
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F4F5] hover:bg-white text-[#09090B] text-[11.5px] font-semibold"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  MP3 yuklash
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -205,6 +205,27 @@ export const api = {
       },
       150_000
     ),
+  buildMemeTimeline: (payload: {
+    events: Array<{
+      startSec: number;
+      type?: "meme" | "speech";
+      query?: string;
+      text?: string;
+      maxDurationSec?: number;
+      volumeDb?: number;
+    }>;
+    totalDurationSec?: number;
+    format?: AudioFormat;
+    region?: MemeRegion;
+  }) =>
+    req<GenerationItem & { placed?: Array<{ startSec: number; type: string; title: string; durationMs: number }> }>(
+      "/api/v1/memes/timeline",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      150_000
+    ),
 };
 
 /** Tezkor client-side Kirill -> Lotin (editor tugmasi uchun) */
