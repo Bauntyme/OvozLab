@@ -309,7 +309,12 @@ function buildMyInstantsUrl(region: MemeRegion, page: number, query: string): st
     if (safePage > 1) url.searchParams.set("page", String(safePage));
     return url.toString();
   }
-  const path = region === "all" ? "/ru/index/" : `/ru/index/${region}/`;
+  const path =
+    region === "all"
+      ? "/ru/trending/"
+      : region === "uk"
+        ? "/ru/index/gb/"
+        : `/ru/index/${region}/`;
   const url = new URL(`${MYINSTANTS_BASE}${path}`);
   if (safePage > 1) url.searchParams.set("page", String(safePage));
   return url.toString();
